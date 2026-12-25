@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "ui.h"
+#include "engine.h"
 #include "vm.h"
 #include <QApplication>
 #include <QComboBox>
@@ -110,8 +111,63 @@ bool runBusy(QWidget *parent, const QString &text, const std::function<QString()
     return error.isEmpty();
 }
 
+bool convertDisks(QWidget *parent, Vm &vm, const Emulators &emus)
+{
+    const QList<DriveInfo> l = Engine::toConvert(vm);
+    if (l.isEmpty())
+        return true;
+    QStringList names;
+    for (const DriveInfo &d : l)
+        names << d.file;
+    if (QMessageBox::question(parent, vm.name,
+                              QObject::tr("%1 cannot read the format of these disks:\n\n%2\n\nMake plain copies in the VM's "
+                                          "folder and use those? The originals stay as they are, and changes to one do not "
+                                          "show in the other.").arg(Engine::label(vm.engine), names.join('\n'))) != QMessageBox::Yes)
+        return false;
+    const QString img = emus.tool("qemu-img", emus.find(vm.arch));
+    if (img.isEmpty()) {
+        QMessageBox::warning(parent, vm.name, QObject::tr("This needs qemu-img, which comes with lemu. Add its folder in Settings."));
+        return false;
+    }
+    QList<std::pair<DriveInfo, QString>> made;
+    const bool ok = runBusy(parent, QObject::tr("Copying disks..."), [&]() -> QString {
+        for (const DriveInfo &d : l) {
+            const QString base = QFileInfo(d.file).completeBaseName();
+            QString to = base + ".raw";
+            for (int n = 2; QFileInfo::exists(vm.path(to)); ++n)
+                to = QString("%1-%2.raw").arg(base).arg(n);
+            QProcess p;
+            p.setProcessChannelMode(QProcess::MergedChannels);
+            p.start(img, {"convert", "-O", "raw", vm.path(d.file), vm.path(to)});
+            if (!p.waitForFinished(-1) || p.exitCode()) {
+                QFile::remove(vm.path(to));
+                return QString::fromUtf8(p.readAll()).trimmed() + p.errorString();
+            }
+            made << std::pair{d, to};
+        }
+        return {};
+    });
+    if (!ok) {
+        for (const auto &m : made)
+            QFile::remove(vm.path(m.second));       // copies made just now
+        return false;
+    }
+    for (const auto &m : made)
+        vm.options.setDriveFile(m.first, m.second, "raw");
+    return true;
+}
+
 QString createImage(const QString &qemuImg, const QString &path, const QString &format, double gigabytes)
 {
+    if (format == "raw" && qemuImg.isEmpty()) {
+        QFile f(path);
+        if (QFileInfo::exists(path))
+            return QObject::tr("%1 is already there.").arg(path);
+        QDir().mkpath(QFileInfo(path).path());
+        if (!f.open(QIODevice::WriteOnly) || !f.resize(qint64(gigabytes * 1024) * 1024 * 1024))
+            return path + ": " + f.errorString();
+        return {};
+    }
     if (qemuImg.isEmpty())
         return QObject::tr("Cannot make a disk: qemu-img was not found. Add its folder in Settings.");
     if (QFileInfo::exists(path))
@@ -158,6 +214,8 @@ NewDiskDialog::NewDiskDialog(const QString &name, QWidget *parent) : QDialog(par
     m_format = new QComboBox;
     m_format->addItem(tr("qcow2 (grows as it fills, snapshots)"), "qcow2");
     m_format->addItem(tr("raw (plain image, any tool can read it)"), "raw");
+    if (name.endsWith(".raw"))
+        m_format->setCurrentIndex(1);
     form->addRow(tr("File name:"), m_name);
     form->addRow(tr("Size in GB:"), m_size);
     form->addRow(tr("Format:"), m_format);
@@ -208,6 +266,20 @@ void PropertyTable::show(const QList<Property> &known, const Props &now)
             name->setFont(f);
         }
         setItem(r, 0, name);
+        if (!p.choices.isEmpty()) {
+            auto *c = new QComboBox;
+            c->setEditable(true);
+            c->addItems(p.choices);
+            c->setCurrentIndex(-1);
+            c->setEditText(now.get(p.name));
+            c->lineEdit()->setPlaceholderText(p.def.isEmpty() ? tr("default") : tr("default: %1").arg(p.def));
+            connect(c, &QComboBox::editTextChanged, this, [this, k = p.name](const QString &t) { emit edited(k, t.trimmed()); });
+            setCellWidget(r, 1, c);
+            auto *what = new QTableWidgetItem(p.description);
+            what->setToolTip(p.description);
+            setItem(r, 2, what);
+            continue;
+        }
         const bool isBool = p.type == "bool", isAuto = p.type == "OnOffAuto";
         const QString hint = p.def.isEmpty() ? tr("default") : tr("default: %1").arg(p.def);
         if (isBool || isAuto) {

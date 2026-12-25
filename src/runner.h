@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// One running VM. lemu is started on its own, so quitting or crashing
+// One running VM. The emulator is started on its own, so quitting or crashing
 // RetroWorkstation never takes a guest's disks down with it; the next RetroWorkstation finds
 // the VM again through run.json in its folder.
 #pragma once
+#include "engine.h"
 #include "vm.h"
 #include <QElapsedTimer>
 #include <QJsonObject>
 #include <QLocalSocket>
+#include <QTcpSocket>
 #include <QTimer>
 #include <functional>
 
@@ -20,15 +22,18 @@ public:
     ~Runner() override;
     State state() const { return m_state; }
     QString dir() const { return m_dir; }
+    bool controlled() const { return m_socketName.size() || m_port; }   // speaks QMP
+    bool full() const { return m_socketName.size(); }     // lemu: can pause too
     QString logFile() const { return m_dir + "/lemu.log"; }
 
-    bool start(const Vm &vm, const QString &binary, const QStringList &extraArgs, QString *error);
+    bool start(const Launch &launch, QString *error);
     bool attach();                        // to a VM an earlier RetroWorkstation started
     void pause();
     void resume();
     void reset();
     void powerButton();
-    void powerOff();                      // at once, like pulling the plug
+    void powerOff(bool force = false);    // at once, like pulling the plug; force: do not even ask the emulator
+    bool askedOff() const { return m_asked; }
 
     using Reply = std::function<void(const QJsonObject &)>;
     void command(const QString &name, const QJsonObject &args = {}, Reply reply = {});
@@ -48,15 +53,20 @@ private:
     void onEvent(const QJsonObject &o);
     void ended();
     bool alive() const;
+    void watch();
     QString logTail() const;
 
-    QString m_dir, m_socketName;
+    QString m_dir, m_socketName, m_label = "lemu";
+    int m_port = 0;
     State m_state = Stopped;
     qint64 m_pid = 0;
     bool m_ready = false, m_clean = false;
     int m_nextId = 1;
-    QLocalSocket m_socket;
+    QLocalSocket m_local;
+    QTcpSocket m_tcp;
+    QIODevice *m_socket = &m_local;
     QTimer m_retry;
     QElapsedTimer m_since;
+    bool m_asked = false;
     QHash<int, Reply> m_replies;
 };

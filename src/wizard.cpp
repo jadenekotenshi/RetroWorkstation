@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "wizard.h"
+#include "engine.h"
 #include "ui.h"
 #include <QCheckBox>
 #include <QComboBox>
@@ -35,7 +36,7 @@ NewVmWizard::NewVmWizard(QWidget *parent) : QWizard(parent), emus(Settings::emul
 GuestPage::GuestPage(NewVmWizard *w) : QWizardPage(w), w(w)
 {
     setTitle(tr("What do you want to run?"));
-    setSubTitle(tr("Each entry has the hardware settings lemu's own recipe uses for that system."));
+    setSubTitle(tr("Most entries have the hardware settings lemu's own recipe uses for that system."));
     m_all = loadTemplates();
     m_search = new QLineEdit;
     m_search->setPlaceholderText(tr("Search: solaris, next, alpha, 715..."));
@@ -61,6 +62,9 @@ GuestPage::GuestPage(NewVmWizard *w) : QWizardPage(w), w(w)
     v->addWidget(split, 1);
 
     const QStringList have = w->emus.arches();
+    QHash<QString, QString> engines;
+    for (const char *id : {"iris", "es40", "previous"})
+        engines[QLatin1StringView(id)] = Engine::find(QLatin1StringView(id), w->emus);
     QHash<QString, QTreeWidgetItem *> groups;
     for (int i = 0; i < m_all.size(); ++i) {
         const Template &t = m_all[i];
@@ -73,7 +77,11 @@ GuestPage::GuestPage(NewVmWizard *w) : QWizardPage(w), w(w)
         it->setData(0, Qt::UserRole, t.id);
         it->setData(0, Qt::UserRole + 1, i);
         it->setIcon(0, archIcon(t.arch));
-        if (!have.contains(t.arch))
+        const auto here = [&](const QString &engine) {
+            return engine.isEmpty() ? have.contains(t.arch) : !engines.value(engine).isEmpty();
+        };
+        const QStringList can = Engine::choices(t.instantiate());
+        if (std::none_of(can.begin(), can.end(), here))
             it->setForeground(0, palette().placeholderText());
     }
     auto *blank = new QTreeWidgetItem(m_tree, {tr("Empty machine")});
@@ -131,7 +139,7 @@ void GuestPage::showCurrent()
     auto *i = m_tree->currentItem();
     const QVariant n = i ? i->data(0, Qt::UserRole + 1) : QVariant();
     if (!n.isValid()) {
-        m_about->setText(tr("<p>Pick a system on the left.</p><p>Grey entries need a lemu for an architecture "
+        m_about->setText(tr("<p>Pick a system on the left.</p><p>Grey entries need an emulator "
                             "that RetroWorkstation has not found on this computer.</p>"));
         return;
     }
@@ -141,12 +149,17 @@ void GuestPage::showCurrent()
     }
     const Template &t = m_all[n.toInt()];
     QString html = "<h3>" + t.name.toHtmlEscaped() + "</h3><p>" + t.summary.toHtmlEscaped() + "</p>";
-    if (w->emus.find(t.arch).isEmpty())
-        html += tr("<p><b>There is no qemu-system-%1 here.</b> You can make the VM, but it will not start "
-                   "until you add one in Settings.</p>").arg(t.arch);
+    Vm asVm = t.instantiate();
+    asVm.engine = Engine::suggested(asVm, w->emus);
+    QStringList runs;
+    for (const QString &e : Engine::choices(asVm)) {
+        const bool here = !(e.isEmpty() ? w->emus.find(t.arch) : Engine::find(e, w->emus)).isEmpty();
+        runs << Engine::label(e) + (here ? QString() : tr(" (not found here)"));
+    }
+    html += tr("<p>Runs in: %1</p>").arg(runs.join(", "));
     QStringList need;
     for (const FileRef &f : t.options.files(t.arch))
-        if (f.required)
+        if (Engine::uses(asVm, f))
             need << "<li>" + roleName(f.role) + ": <tt>" + f.path.toHtmlEscaped() + "</tt></li>";
     if (!need.isEmpty())
         html += tr("<p>Files it uses:</p><ul>%1</ul>").arg(need.join(QString()));
@@ -179,6 +192,7 @@ bool GuestPage::validatePage()
     const int n = i->data(0, Qt::UserRole + 1).toInt();
     if (n >= 0) {
         w->vm = m_all[n].instantiate();
+        w->vm.engine = Engine::suggested(w->vm, w->emus);
         return true;
     }
     w->vm = {};
@@ -211,6 +225,7 @@ BasicsPage::BasicsPage(NewVmWizard *w) : QWizardPage(w), w(w)
     m_machine->setMinimumContentsLength(40);
     m_cd = new QLineEdit;
     m_cd->setPlaceholderText(tr("none"));
+    m_engine = new QComboBox;
     m_where = new QLabel;
     m_where->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_warning = new QLabel;
@@ -223,6 +238,7 @@ BasicsPage::BasicsPage(NewVmWizard *w) : QWizardPage(w), w(w)
     f->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     f->addRow(tr("Name:"), m_name);
     f->addRow(tr("Folder:"), m_where);
+    f->addRow(tr("Emulator:"), m_engine);
     f->addRow(tr("Machine:"), m_machine);
     f->addRow(tr("Memory in MB:"), m_memory);
     f->addRow(tr("CD to insert:"), cd);
@@ -233,10 +249,13 @@ BasicsPage::BasicsPage(NewVmWizard *w) : QWizardPage(w), w(w)
     });
     connect(m_machine, &QComboBox::currentIndexChanged, this, [this] {
         const QString was = Props(this->w->vm.options.value("M")).type();
+        if (!this->w->vm.engine.isEmpty())
+            return;
         m_warning->setText(this->w->vm.templateId.isEmpty() || machineIn(m_machine) == was
                                ? QString()
                                : tr("The recipe was made for %1. Its other settings may not fit another machine.").arg(was));
     });
+    connect(m_engine, &QComboBox::currentIndexChanged, this, &BasicsPage::fillMachine);
     connect(pick, &QPushButton::clicked, this, [this] {
         const QString p = pickFile(this, FileRef::Cdrom);
         if (!p.isEmpty())
@@ -250,8 +269,31 @@ void BasicsPage::initializePage()
     m_memory->setText(w->vm.options.value("m"));
     m_cd->clear();
     m_warning->clear();
-    const auto l = w->lemu();
-    fillMachines(m_machine, l.data(), w->vm.machine());
+    {
+        const QSignalBlocker b(m_engine);
+        m_engine->clear();
+        for (const QString &e : Engine::choices(w->vm)) {
+            const bool here = !(e.isEmpty() ? w->emus.find(w->vm.arch) : Engine::find(e, w->emus)).isEmpty();
+            m_engine->addItem(Engine::label(e) + (here ? QString() : tr(" (not found here)")), e);
+        }
+        m_engine->setCurrentIndex(qMax(0, m_engine->findData(w->vm.engine)));
+        m_engine->setEnabled(m_engine->count() > 1);
+    }
+    fillMachine();
+}
+
+void BasicsPage::fillMachine()
+{
+    w->vm.engine = m_engine->currentData().toString();
+    const bool lemu = w->vm.engine.isEmpty();
+    if (lemu)
+        fillMachines(m_machine, w->lemu().data(), w->vm.machine());
+    else {
+        m_machine->clear();
+        m_machine->addItem(Engine::machineName(w->vm));
+    }
+    m_machine->setEnabled(lemu);
+    m_warning->setText(lemu ? QString() : tr("Choose another machine or processor later with Edit, under Emulator."));
 }
 
 bool BasicsPage::isComplete() const { return !m_name->text().trimmed().isEmpty(); }
@@ -265,9 +307,11 @@ bool BasicsPage::validatePage()
     }
     w->vm.name = m_name->text().trimmed();
     w->vm.options.setValue("m", m_memory->text().trimmed());
-    Props m(w->vm.options.value("M"));
-    m.setType(machineIn(m_machine));
-    w->vm.options.setValue("M", m.toString());
+    if (w->vm.engine.isEmpty()) {
+        Props m(w->vm.options.value("M"));
+        m.setType(machineIn(m_machine));
+        w->vm.options.setValue("M", m.toString());
+    }
     return true;
 }
 
@@ -306,11 +350,11 @@ void FilesPage::initializePage()
     rows.clear();
     m_found->clear();
     auto *g = new QGridLayout(m_box);
-    const auto l = w->lemu();
+    const auto l = w->vm.engine.isEmpty() ? w->lemu() : QSharedPointer<Lemu>();
     QStringList seen;
     int r = 0;
     for (const FileRef &f : w->vm.options.files(w->vm.arch)) {
-        if (!f.required || seen.contains(f.path))
+        if (!Engine::uses(w->vm, f) || seen.contains(f.path))
             continue;
         seen << f.path;
         auto *what = new QLabel("<b>" + roleName(f.role) + "</b><br>" + f.path.toHtmlEscaped());
@@ -419,8 +463,14 @@ void NewVmWizard::accept()
         const FileRef::Role role = r.ref.role;
         const bool media = role == FileRef::Disk || role == FileRef::Cdrom || role == FileRef::Floppy;
         if (a == FilesPage::Create) {
-            const QString fmt = driveAt(r.ref.option).format == "raw" ? "raw" : "qcow2";
-            disks << NewDisk{v.path(r.ref.path), fmt, QString(given).replace(',', '.').toDouble()};
+            const DriveInfo d = driveAt(r.ref.option);
+            QString fmt = d.format == "raw" ? "raw" : "qcow2", name = r.ref.path;
+            if (fmt == "qcow2" && !Engine::readsQcow2(v.engine)) {
+                fmt = "raw";
+                name = QFileInfo(name).completeBaseName() + ".raw";
+                v.options.setDriveFile(d, name, fmt);
+            }
+            disks << NewDisk{v.path(name), fmt, QString(given).replace(',', '.').toDouble()};
         } else if (a == FilesPage::Blank)
             blanks << Zeroed{v.path(r.ref.path), r.ref.blankSize};
         else if (a == FilesPage::Empty)

@@ -30,6 +30,8 @@ public:
 
 private:
     QWidget *generalPage();
+    QWidget *enginePage();
+    void fillEngine();
     QWidget *machinePage();
     QWidget *storagePage();
     QWidget *networkPage();
@@ -63,6 +65,12 @@ private:
     QComboBox *m_machine, *m_cpu, *m_vga, *m_display;
     QSpinBox *m_smp;
     QLabel *m_lemuNote;
+    // emulator
+    QComboBox *m_engine;
+    QLineEdit *m_engineProgram;
+    QLabel *m_engineNote;
+    PropertyTable *m_engineProps;
+    QWidget *m_engineBox;
     // machine options
     PropertyTable *m_machineProps;
     QLabel *m_machineNote;

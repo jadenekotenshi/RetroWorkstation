@@ -46,9 +46,10 @@ public:
     bool validatePage() override;
     QString installCd() const;
 private:
+    void fillMachine();
     NewVmWizard *w;
     QLineEdit *m_name, *m_memory, *m_cd;
-    QComboBox *m_machine;
+    QComboBox *m_machine, *m_engine;
     QLabel *m_where, *m_warning;
 };
 

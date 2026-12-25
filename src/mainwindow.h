@@ -22,6 +22,7 @@ private:
     void showCurrent();
     void updateItem(const QString &dir);
     void newVm();
+    void importScripts();
     void editVm();
     void startVm();
     void powerOff();

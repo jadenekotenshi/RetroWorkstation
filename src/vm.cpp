@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "vm.h"
+#include "engine.h"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -12,6 +13,30 @@ static bool fail(QString *error, const QString &text)
     if (error)
         *error = text;
     return false;
+}
+
+static Props readSettings(const QJsonValue &v)
+{
+    Props p;
+    const QJsonObject o = v.toObject();
+    for (auto i = o.begin(); i != o.end(); ++i)
+        p.set(i.key(), i.value().toString());
+    return p;
+}
+
+bool Vm::useNat()
+{
+    bool any = false;
+    for (const NetInfo &n : options.nics())
+        if (n.type.startsWith("vmnet-")) {
+            Props p(options[n.backend].value);
+            p.setType("user");
+            for (const char *k : {"ifname", "isolated", "start-address", "end-address", "subnet-mask"})
+                p.remove(QLatin1StringView(k));
+            options[n.backend].value = p.toString();
+            any = true;
+        }
+    return any;
 }
 
 bool Vm::load(const QString &d, QString *error)
@@ -35,6 +60,9 @@ bool Vm::load(const QString &d, QString *error)
     unixzoo = o["unixzoo"].toString();
     emulator = o["emulator"].toString();
     display = o["display"].toString();
+    engine = o["engine"].toString();
+    engineProgram = o["engineProgram"].toString();
+    settings = readSettings(o["settings"]);
     options = OptionList::fromJson(o["options"].toArray());
     cd = OptionList::fromJson(o["cd"].toArray());
     if (name.isEmpty() || arch.isEmpty())
@@ -47,10 +75,20 @@ bool Vm::save(QString *error) const
     if (!QDir().mkpath(dir))
         return fail(error, QObject::tr("Cannot make the folder %1").arg(dir));
     QSaveFile f(dir + "/vm.json");
-    const QJsonObject o{{"version", 1}, {"name", name}, {"arch", arch}, {"summary", summary},
+    QJsonObject o{{"version", 1}, {"name", name}, {"arch", arch}, {"summary", summary},
                         {"notes", notes}, {"family", family}, {"template", templateId},
                         {"unixzoo", unixzoo}, {"emulator", emulator}, {"display", display},
                         {"options", options.toJson()}, {"cd", cd.toJson()}};
+    if (!engine.isEmpty())
+        o["engine"] = engine;
+    if (!engineProgram.isEmpty())
+        o["engineProgram"] = engineProgram;
+    if (!settings.items.isEmpty()) {
+        QJsonObject s;
+        for (const Props::Item &i : settings.items)
+            s[i.key] = i.value;
+        o["settings"] = s;
+    }
     if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(o).toJson()) < 0 || !f.commit())
         return fail(error, f.fileName() + ": " + f.errorString());
     return true;
@@ -65,10 +103,10 @@ QList<FileRef> Vm::missing(const QStringList &dataDirs) const
 {
     QList<FileRef> out;
     for (const FileRef &f : options.files(arch)) {
-        if (!f.required || QFileInfo::exists(path(f.path)))
+        if (!Engine::uses(*this, f) || QFileInfo::exists(path(f.path)))
             continue;
         bool found = false;
-        if (f.role == FileRef::Firmware)
+        if (f.role == FileRef::Firmware && engine.isEmpty())
             for (const QString &d : dataDirs)
                 found |= QFileInfo::exists(QDir(d).filePath(f.path));
         if (!found)
@@ -100,27 +138,32 @@ Vm Template::instantiate() const
     v.unixzoo = unixzoo;
     v.options = options;
     v.cd = cd;
+    v.engine = engine;
+    v.settings = settings;
     return v;
 }
 
 QList<Template> loadTemplates(QString *error)
 {
     QList<Template> out;
-    QFile f(":/templates/lemu.json");
-    QJsonParseError pe{};
-    if (!f.open(QIODevice::ReadOnly)) {
-        fail(error, f.errorString());
-        return out;
-    }
-    const QJsonObject root = QJsonDocument::fromJson(f.readAll(), &pe).object();
-    if (pe.error != QJsonParseError::NoError)
-        fail(error, pe.errorString());
-    for (const QJsonValue &v : root["templates"].toArray()) {
-        const QJsonObject o = v.toObject();
-        out << Template{o["id"].toString(), o["name"].toString(), o["vendor"].toString(),
-                        o["family"].toString(), o["arch"].toString(), o["summary"].toString(),
-                        o["notes"].toString(), o["unixzoo"].toString(),
-                        OptionList::fromJson(o["options"].toArray()), OptionList::fromJson(o["cd"].toArray())};
+    for (const char *name : {":/templates/lemu.json", ":/templates/engines.json"}) {
+        QFile f(QLatin1StringView{name});
+        QJsonParseError pe{};
+        if (!f.open(QIODevice::ReadOnly)) {
+            fail(error, f.fileName() + ": " + f.errorString());
+            return out;
+        }
+        const QJsonObject root = QJsonDocument::fromJson(f.readAll(), &pe).object();
+        if (pe.error != QJsonParseError::NoError)
+            fail(error, f.fileName() + ": " + pe.errorString());
+        for (const QJsonValue &v : root["templates"].toArray()) {
+            const QJsonObject o = v.toObject();
+            out << Template{o["id"].toString(), o["name"].toString(), o["vendor"].toString(),
+                            o["family"].toString(), o["arch"].toString(), o["summary"].toString(),
+                            o["notes"].toString(), o["unixzoo"].toString(),
+                            OptionList::fromJson(o["options"].toArray()), OptionList::fromJson(o["cd"].toArray()),
+                            o["engine"].toString(), readSettings(o["settings"])};
+        }
     }
     return out;
 }

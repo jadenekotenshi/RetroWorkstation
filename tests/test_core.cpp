@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "engine.h"
+#include "import.h"
 #include "vm.h"
 #include <QDir>
+#include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QTest>
@@ -40,7 +43,7 @@ private slots:
     }
     void templatesSurviveParsing() {
         for (const Template &t : all) {
-            QVERIFY2(!t.arch.isEmpty() && t.options.find("M") >= 0, qPrintable(t.id));
+            QVERIFY2(!t.arch.isEmpty() && (!t.engine.isEmpty() || t.options.find("M") >= 0), qPrintable(t.id));
             for (const Option &o : t.options)
                 if (o.hasValue)
                     QCOMPARE(Props(o.value).toString(), o.value);
@@ -126,6 +129,155 @@ private slots:
         const int before = h.size();
         h.removeDrive(e);
         QCOMPARE(h.size(), before - 1);
+    }
+    void natInsteadOfBridge() {
+        Vm v;
+        v.arch = "sparc";
+        v.options = {{"M", "SS-20", true}, {"netdev", "vmnet-bridged,id=net0,ifname=en0", true},
+                     {"net", "nic,netdev=net0,macaddr=08:00:20:01:02:03", true}, {"nic", "vmnet-bridged,ifname=en0,model=lance", true}};
+        QVERIFY(v.useNat());
+        QCOMPARE(v.options[1].value, "user,id=net0");
+        QCOMPARE(v.options[3].value, "user,model=lance");
+        QVERIFY(!v.useNat());
+    }
+    void engines() {
+        QTemporaryDir tmp;
+        const auto vm = [&](const char *id) {
+            for (const Template &t : all)
+                if (t.id == id) {
+                    Vm v = t.instantiate();
+                    v.dir = tmp.path();
+                    return v;
+                }
+            qFatal("no template %s", id);
+        };
+        const auto has = [](const QByteArray &text, std::initializer_list<const char *> l) {
+            for (const char *s : l)
+                if (!text.contains(s)) {
+                    qWarning() << "missing:" << s << "in" << text.constData();
+                    return false;
+                }
+            return true;
+        };
+        Vm v = vm("indy/irix65");
+        QCOMPARE(Engine::choices(v), (QStringList{QString(), "iris"}));
+        v.engine = "iris";
+        QCOMPARE(v.missing().size(), 1);            // the disk; IRIS has PROMs
+        QVERIFY(has(Engine::config(v, 5000), {"banks = [128, 128, 0, 0]", "profile = \"indy_ip24\"", "cpu = \"r5000\"",
+            "at = \"scsi0/t1\"", "irix65.qcow2", "type = \"cdrom\"\nat = \"scsi0/t4\"\n", "monitor_port = 5000",
+            "host_port = 45365\nguest_port = 23\nbind = \"localhost\""}));
+        v.settings.set("machine.profile", "octane_ip30");
+        v.settings.set("graphics", "vpro v12");
+        v.settings.set("no_audio", "on");
+        v.options.setValue("m", "3G");
+        QVERIFY(has(Engine::config(v, 0), {"banks = [2048, 1024, 0, 0]", "at = \"scsi1/t4\"", "type = \"vpro\"\nmodel = \"v12\"",
+                                           "no_audio = true"}));
+        QVERIFY(v.dir.size() && v.save());
+        Vm again;
+        QVERIFY(again.load(v.dir));
+        QCOMPARE(again.engine, "iris");
+        QCOMPARE(again.settings.get("graphics"), "vpro v12");
+
+        v = vm("es40/tru64");
+        QCOMPARE(Engine::choices(v), (QStringList{QString(), "es40"}));
+        v.engine = "es40";
+        v.settings.set("cpu0/idle_detect", "tru64");
+        v.settings.set("serial0/port", "21264");
+        v.settings.set("pci1.1/class", "es1371");
+        v.settings.set("gui/video.linear", "off");
+        QVERIFY(has(Engine::config(v, 5001), {"sys0 = clipper", "memory.bits = 30;", "qmp.port = 5001;", "cl67srmrom.exe\";",
+            "disk0.0 = file", "disk0.4 = file", "cdrom = true;", "type = \"slirp\";", "mac = \"52-54-00-4f-53-64\";",
+            "idle_detect = \"tru64\";", "wait_for_connection = false;", "pci1.1 = es1371", "video.linear = false;"}));
+        v = vm("jensen/osf32c");
+        v.engine = "es40";
+        QVERIFY(has(Engine::config(v, 0), {"sys0 = jensen", "memory.bits = 27;", "cpu0 = ev4", "isa0.2 = aha1742", "isa0.3 = de422",
+                                           "network = \"192.168.1.0/24\";"}));
+
+        v = vm("next/ns33turbocolor");
+        QCOMPARE(Engine::choices(v), (QStringList{QString(), "previous"}));
+        v.engine = "previous";
+        v.options.setValue("m", "72");
+        QByteArray c = Engine::config(v, 0, "[Sound]\nbEnableSound = FALSE\n\n[System]\nbTurbo = FALSE\n");
+        QVERIFY(has(c, {"[Sound]\nbEnableSound = FALSE", "bTurbo = TRUE", "bColor = TRUE", "nMachineType = 2",
+                        "nMemoryBankSize1 = 32\nnMemoryBankSize2 = 8\nnMemoryBankSize3 = 0", "nDeviceType0 = 1", "bShowConfigDialogAtStartup = FALSE"}));
+        QCOMPARE(c.count("bTurbo"), 1);
+        QCOMPARE(Engine::choices(vm("jazz/nt40")), QStringList{QString()});
+        QCOMPARE(Engine::choices(vm("iris/o2-irix65")), QStringList{"iris"});
+        for (const Template &t : all)
+            for (const QString &e : Engine::choices(t.instantiate())) {
+                Vm x = t.instantiate();
+                x.engine = e;
+                x.dir = tmp.path();
+                QCOMPARE(Engine::config(x, 1).isEmpty(), e.isEmpty());
+                if (!e.isEmpty())
+                    QVERIFY(!Engine::machineName(x).isEmpty() && !Engine::settings(x).isEmpty());
+            }
+    }
+    void importsScripts() {
+#ifdef Q_OS_WIN
+        QSKIP("shell scripts");
+#endif
+        QTemporaryDir tmp;
+        const QString kit = tmp.path() + "/my kit";
+        QDir().mkpath(kit + "/fw");
+        const auto put = [&](const QString &name, const QByteArray &text, bool run = false) {
+            QFile f(kit + '/' + name);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(text) == text.size());
+            if (run)
+                f.setPermissions(f.permissions() | QFile::ExeOwner);
+        };
+        // The real one must never run.
+        put("qemu-system-m68k", "#!/bin/sh\ntouch \"$(dirname \"$0\")/RAN\"\n", true);
+        put("root.img", "disk");
+        put("fw/rom.bin", "rom");
+        put("my, cd.iso", "cd");
+        put("start.sh", R"SH(#!/bin/sh
+# My cube.
+#   ./start.sh -cd   with the CD
+cd "$(dirname "$0")" || exit 1
+: "${NET:=vmnet-shared}"
+cd="if=none,id=cd0,media=cdrom,readonly=on"
+if [ "$1" = -cd ]; then shift; [ -r "my, cd.iso" ] || exit 1; cd="$cd,file=$PWD/my,, cd.iso"; fi
+sleep 30 &
+exec sudo -E ./qemu-system-m68k -L fw -name "Cube,, mine" -M next-cube \
+  -bios fw/rom.bin -drive file=root.img,if=none,id=hd0,format=raw -device scsi-hd,scsi-id=0,drive=hd0 \
+  -drive "$cd" -device scsi-cd,scsi-id=6,drive=cd0 -nic "$NET" -monitor stdio -serial mon:stdio \
+  -display cocoa,zoom-to-fit=off -snapshot "$@"
+)SH", true);
+        QCOMPARE(findScripts(tmp.path()), QStringList{kit + "/start.sh"});
+        ScriptImport a, b;
+        QString e;
+        QElapsedTimer t;
+        t.start();
+        QVERIFY2(importScript(kit + "/start.sh", {}, &a, &e), qPrintable(e));
+        QVERIFY(t.elapsed() < 5000);
+        QCOMPARE(a.vm.name, "Cube, mine");
+        QCOMPARE(a.vm.arch, "m68k");
+        QCOMPARE(a.vm.emulator, kit + "/qemu-system-m68k");
+        QCOMPARE(a.vm.display, "cocoa,zoom-to-fit=off");
+        QVERIFY(a.vm.notes.startsWith("My cube."));
+        QCOMPARE(a.vm.options.value("bios"), kit + "/fw/rom.bin");
+        QCOMPARE(a.vm.options.value("L"), kit + "/fw");
+        QCOMPARE(a.vm.options.value("serial"), "vc");
+        QCOMPARE(a.vm.options.find("monitor"), -1);
+        QVERIFY(!a.vm.options[a.vm.options.find("snapshot")].hasValue);
+        QCOMPARE(a.vm.options.drives()[0].file, kit + "/root.img");
+        QCOMPARE(a.vm.options.drives()[0].place, "SCSI 0");
+        QVERIFY(a.vm.options.drives()[1].file.isEmpty());
+        QCOMPARE(a.remarks.size(), 1);
+        QVERIFY2(importScript(kit + "/start.sh", "NET=user -cd", &b, &e), qPrintable(e));
+        QCOMPARE(b.vm.options.value("nic"), "user");
+        QCOMPARE(b.vm.options.drives()[1].file, kit + "/my, cd.iso");
+        QVERIFY(b.vm.missing().isEmpty());
+        QVERIFY(!QFile::exists(kit + "/RAN"));
+
+        put("odd.sh", "q=qemu-system-$(uname -m)\nexec ./$q -M none\n", true);
+        QVERIFY(!importScript(kit + "/odd.sh", {}, &a, &e));
+        put("none.sh", "#!/bin/sh\n# qemu-system-ppc\necho hello\n", true);
+        QVERIFY(!importScript(kit + "/none.sh", {}, &a, &e));
+        put("fails.sh", "echo no disk here >&2; exit 1\nqemu-system-ppc\n", true);
+        QVERIFY(!importScript(kit + "/fails.sh", {}, &a, &e));
+        QVERIFY(e.contains("no disk here"));
     }
     void clocks() {
         const QString s = expandClock("base={utcnow-28y},clock=vm");

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "editor.h"
+#include "engine.h"
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -54,6 +55,7 @@ Editor::Editor(const Vm &v, QWidget *parent) : QDialog(parent), vm(v), m_emus(Se
         m_pages->addWidget(w);
     };
     page(tr("General"), generalPage());
+    page(tr("Emulator"), enginePage());
     page(tr("Machine options"), machinePage());
     page(tr("Storage"), storagePage());
     page(tr("Network"), networkPage());
@@ -70,6 +72,7 @@ Editor::Editor(const Vm &v, QWidget *parent) : QDialog(parent), vm(v), m_emus(Se
     top->addLayout(h, 1);
     top->addWidget(b);
     findLemu();
+    fillEngine();
     connect(m_list, &QListWidget::currentRowChanged, this, [this](int n) {
         m_pages->setCurrentIndex(n);
         refresh();
@@ -123,7 +126,8 @@ void Editor::refresh()
         m_boot->setText(order);
         break;
     }
-    case 1: {
+    case 1: fillEngine(); break;
+    case 2: {
         const QList<Property> p = m_lemu ? m_lemu->machineProperties(vm.machine()) : QList<Property>();
         m_machineNote->setText(p.isEmpty() ? tr("lemu reports no options of its own for %1.").arg(vm.machine())
                                            : tr("Options only <b>%1</b> has. Bold ones are set in this VM.").arg(vm.machine()));
@@ -131,11 +135,11 @@ void Editor::refresh()
         m_machineProps->show(p, now);
         break;
     }
-    case 2: fillStorage(); break;
-    case 3: fillNetwork(); break;
-    case 4: fillDevices(); break;
-    case 5: fillOptions(); break;
-    case 6: m_notes->setPlainText(vm.notes); break;
+    case 3: fillStorage(); break;
+    case 4: fillNetwork(); break;
+    case 5: fillDevices(); break;
+    case 6: fillOptions(); break;
+    case 7: m_notes->setPlainText(vm.notes); break;
     }
     m_loading = false;
 }
@@ -345,9 +349,10 @@ QWidget *Editor::storagePage()
     };
     connect(newDisk, &QPushButton::clicked, this, [=, this] {
         int n = 1;
-        while (QFileInfo::exists(vm.path(QString("disk%1.qcow2").arg(n))))
+        const QString kind = Engine::readsQcow2(vm.engine) ? "disk%1.qcow2" : "disk%1.raw";
+        while (QFileInfo::exists(vm.path(kind.arg(n))))
             ++n;
-        NewDiskDialog d(QString("disk%1.qcow2").arg(n), this);
+        NewDiskDialog d(kind.arg(n), this);
         if (d.exec() != QDialog::Accepted)
             return;
         const QString error = createImage(m_emus.tool("qemu-img", m_emus.find(vm.arch)), vm.path(d.fileName()),
@@ -419,6 +424,98 @@ void Editor::fillStorage()
     }
     for (int c : {0, 1, 3})
         m_drives->resizeColumnToContents(c);
+}
+
+// ---- which emulator
+
+QWidget *Editor::enginePage()
+{
+    auto *w = new QWidget;
+    auto *v = new QVBoxLayout(w);
+    m_engine = new QComboBox;
+    for (const QString &e : Engine::choices(vm))
+        m_engine->addItem(Engine::label(e), e);
+    m_engine->setCurrentIndex(qMax(0, m_engine->findData(vm.engine)));
+    m_engine->setEnabled(m_engine->count() > 1);
+    m_engineProgram = new QLineEdit(vm.engineProgram);
+    auto *pick = new QPushButton(tr("Choose..."));
+    auto *h = new QHBoxLayout;
+    h->addWidget(m_engineProgram);
+    h->addWidget(pick);
+    auto *f = new QFormLayout;
+    f->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    f->addRow(tr("Run this VM in:"), m_engine);
+    v->addLayout(f);
+    m_engineNote = new QLabel;
+    m_engineNote->setWordWrap(true);
+    m_engineNote->setOpenExternalLinks(true);
+    v->addWidget(m_engineNote);
+    m_engineBox = new QWidget;
+    auto *b = new QVBoxLayout(m_engineBox);
+    b->setContentsMargins(0, 0, 0, 0);
+    auto *pf = new QFormLayout;
+    pf->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    pf->addRow(tr("Program:"), h);
+    b->addLayout(pf);
+    m_engineProps = new PropertyTable;
+    b->addWidget(m_engineProps, 1);
+    auto *more = new QLineEdit;
+    auto *add = new QPushButton(tr("Add"));
+    more->setPlaceholderText(tr("Any other setting from its config file, eg: section.name = value"));
+    auto *mh = new QHBoxLayout;
+    mh->addWidget(more);
+    mh->addWidget(add);
+    b->addLayout(mh);
+    v->addWidget(m_engineBox, 1);
+    v->addStretch();
+    connect(m_engine, &QComboBox::currentIndexChanged, this, [this] {
+        vm.engine = m_engine->currentData().toString();
+        vm.settings = {};                       // these mean nothing to another one
+        vm.engineProgram.clear();
+        m_engineProgram->clear();
+        fillEngine();
+    });
+    connect(m_engineProgram, &QLineEdit::textEdited, this, [this](const QString &t) { vm.engineProgram = t.trimmed(); });
+    connect(pick, &QPushButton::clicked, this, [this] {
+        const QString p = QFileDialog::getOpenFileName(this, tr("Program"));
+        if (!p.isEmpty())
+            m_engineProgram->setText(vm.engineProgram = p);
+    });
+    connect(m_engineProps, &PropertyTable::edited, this, [this](const QString &k, const QString &val) {
+        val.isEmpty() ? vm.settings.remove(k) : vm.settings.set(k, val);
+    });
+    const auto addSetting = [this, more] {
+        const QString k = more->text().section('=', 0, 0).trimmed(), val = more->text().section('=', 1).trimmed();
+        if (k.isEmpty() || val.isEmpty())
+            return;
+        vm.settings.set(k, val);
+        more->clear();
+        m_engineProps->show(Engine::settings(vm), vm.settings);
+    };
+    connect(add, &QPushButton::clicked, this, addSetting);
+    connect(more, &QLineEdit::returnPressed, this, addSetting);
+    return w;
+}
+
+void Editor::fillEngine()
+{
+    const bool other = !vm.engine.isEmpty();
+    m_engineBox->setVisible(other);
+    const QString found = other ? Engine::find(vm.engine, m_emus) : QString();
+    m_engineProgram->setPlaceholderText(found.isEmpty() ? tr("not found: add its folder in Settings") : found);
+    m_engineNote->setText(other ? Engine::about(vm) + QString(" <a href=\"%1\">%1</a>").arg(Engine::home(vm.engine))
+                                : m_engine->count() > 1 ? tr("lemu's settings are on the other pages.")
+                                                        : tr("Only lemu emulates this machine; its settings are on the other pages."));
+    if (other)
+        m_engineProps->show(Engine::settings(vm), vm.settings);
+    // pages that only lemu reads
+    for (int i = 0; i < m_list->count(); ++i) {
+        const QString t = m_list->item(i)->text();
+        const bool lemus = t == tr("Machine options") || t == tr("Devices") || t == tr("All options");
+        m_list->item(i)->setFlags(other && lemus ? Qt::NoItemFlags : Qt::ItemIsSelectable | Qt::ItemIsEnabled);
+    }
+    for (QWidget *x : std::initializer_list<QWidget *>{m_machine, m_cpu, m_vga, m_display, m_screen, m_boot, m_clock, m_emulator})
+        x->setEnabled(!other || (x == m_machine && vm.engine == "previous"));
 }
 
 // ---- network

@@ -1,0 +1,320 @@
+{
+ "templates": [
+  {
+   "id": "iris/indigo2-irix53",
+   "name": "IRIX 5.3 on an Indigo2",
+   "vendor": "SGI",
+   "family": "Indigo2",
+   "arch": "mips64",
+   "summary": "IRIX 5.3 on an SGI Indigo2 (IP22, R4400, Newport graphics) in IRIS",
+   "notes": "IRIS carries the PROM for this machine. Insert the IRIX installation tools CD, then partition the disk with fx from the PROM's Install System Software.",
+   "unixzoo": "",
+   "engine": "iris",
+   "settings": {
+    "machine.profile": "indigo2_ip22"
+   },
+   "cd": [],
+   "options": [
+    [
+     "m",
+     "128"
+    ],
+    [
+     "drive",
+     "file=irix53.raw,format=raw,if=scsi,unit=1"
+    ],
+    [
+     "drive",
+     "if=scsi,unit=4,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user,hostfwd=tcp:127.0.0.1:45400-:23"
+    ]
+   ]
+  },
+  {
+   "id": "iris/indigo2-irix65",
+   "name": "IRIX 6.5 on an Indigo2",
+   "vendor": "SGI",
+   "family": "Indigo2",
+   "arch": "mips64",
+   "summary": "IRIX 6.5 on an SGI Indigo2 (IP22, R4400, Newport graphics) in IRIS",
+   "notes": "IRIS carries the PROM for this machine. Insert the IRIX installation tools CD, then partition the disk with fx from the PROM's Install System Software.",
+   "unixzoo": "",
+   "engine": "iris",
+   "settings": {
+    "machine.profile": "indigo2_ip22"
+   },
+   "cd": [],
+   "options": [
+    [
+     "m",
+     "256"
+    ],
+    [
+     "drive",
+     "file=irix65.raw,format=raw,if=scsi,unit=1"
+    ],
+    [
+     "drive",
+     "if=scsi,unit=4,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user,hostfwd=tcp:127.0.0.1:45400-:23"
+    ]
+   ]
+  },
+  {
+   "id": "iris/impact-irix65",
+   "name": "IRIX 6.5 on an Indigo2 IMPACT",
+   "vendor": "SGI",
+   "family": "Indigo2",
+   "arch": "mips64",
+   "summary": "IRIX 6.5 on an SGI Indigo2 IMPACT (IP28, R10000, Solid IMPACT) in IRIS",
+   "notes": "IRIS carries the PROM for this machine. Insert the IRIX installation tools CD, then partition the disk with fx from the PROM's Install System Software.",
+   "unixzoo": "",
+   "engine": "iris",
+   "settings": {
+    "machine.profile": "indigo2_ip28",
+    "graphics": "impact solid"
+   },
+   "cd": [],
+   "options": [
+    [
+     "m",
+     "512"
+    ],
+    [
+     "drive",
+     "file=irix65.raw,format=raw,if=scsi,unit=1"
+    ],
+    [
+     "drive",
+     "if=scsi,unit=4,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user,hostfwd=tcp:127.0.0.1:45400-:23"
+    ]
+   ]
+  },
+  {
+   "id": "iris/o2-irix65",
+   "name": "IRIX 6.5 on an O2",
+   "vendor": "SGI",
+   "family": "O2",
+   "arch": "mips64",
+   "summary": "IRIX 6.5 on an SGI O2 (IP32) in IRIS",
+   "notes": "IRIS carries the PROM for this machine. Insert the IRIX installation tools CD, then partition the disk with fx from the PROM's Install System Software.",
+   "unixzoo": "",
+   "engine": "iris",
+   "settings": {
+    "machine.profile": "o2_ip32"
+   },
+   "cd": [],
+   "options": [
+    [
+     "m",
+     "512"
+    ],
+    [
+     "drive",
+     "file=irix65.raw,format=raw,if=scsi,unit=1"
+    ],
+    [
+     "drive",
+     "if=scsi,unit=4,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user,hostfwd=tcp:127.0.0.1:45400-:23"
+    ]
+   ]
+  },
+  {
+   "id": "iris/octane-irix65",
+   "name": "IRIX 6.5 on an Octane",
+   "vendor": "SGI",
+   "family": "Octane",
+   "arch": "mips64",
+   "summary": "IRIX 6.5 on an SGI Octane (IP30, R10000, Solid IMPACT) in IRIS",
+   "notes": "IRIS carries the PROM for this machine. Insert the IRIX installation tools CD, then partition the disk with fx from the PROM's Install System Software. The CD drive is on the external SCSI bus.",
+   "unixzoo": "",
+   "engine": "iris",
+   "settings": {
+    "machine.profile": "octane_ip30",
+    "graphics": "impact solid"
+   },
+   "cd": [],
+   "options": [
+    [
+     "m",
+     "512"
+    ],
+    [
+     "drive",
+     "file=irix65.raw,format=raw,if=scsi,unit=1"
+    ],
+    [
+     "drive",
+     "if=scsi,unit=4,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user,hostfwd=tcp:127.0.0.1:45400-:23"
+    ]
+   ]
+  },
+  {
+   "id": "iris/fuel-irix65",
+   "name": "IRIX 6.5 on a Fuel",
+   "vendor": "SGI",
+   "family": "Fuel and Tezro",
+   "arch": "mips64",
+   "summary": "IRIX 6.5.30 on an SGI Fuel (IP34, R14000, VPro V12) in IRIS",
+   "notes": "IRIS carries the PROM for this machine. Insert the IRIX installation tools CD, then partition the disk with fx from the PROM's Install System Software. Needs a late IRIX 6.5; IRIS was tried with 6.5.30.",
+   "unixzoo": "",
+   "engine": "iris",
+   "settings": {
+    "machine.profile": "fuel_ip34",
+    "graphics": "vpro v12",
+    "machine.usb_input": "on"
+   },
+   "cd": [],
+   "options": [
+    [
+     "m",
+     "512"
+    ],
+    [
+     "drive",
+     "file=irix65.raw,format=raw,if=scsi,unit=1"
+    ],
+    [
+     "drive",
+     "if=scsi,unit=4,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user,hostfwd=tcp:127.0.0.1:45400-:23"
+    ]
+   ]
+  },
+  {
+   "id": "iris/tezro-irix65",
+   "name": "IRIX 6.5 on a Tezro",
+   "vendor": "SGI",
+   "family": "Fuel and Tezro",
+   "arch": "mips64",
+   "summary": "IRIX 6.5.30 on an SGI Tezro (IP53, R16000, VPro V12) in IRIS",
+   "notes": "IRIS carries the PROM for this machine. Insert the IRIX installation tools CD, then partition the disk with fx from the PROM's Install System Software. Needs a late IRIX 6.5; IRIS was tried with 6.5.30.",
+   "unixzoo": "",
+   "engine": "iris",
+   "settings": {
+    "machine.profile": "tezro_ip53",
+    "graphics": "vpro v12"
+   },
+   "cd": [],
+   "options": [
+    [
+     "m",
+     "1024"
+    ],
+    [
+     "drive",
+     "file=irix65.raw,format=raw,if=scsi,unit=1"
+    ],
+    [
+     "drive",
+     "if=scsi,unit=4,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user,hostfwd=tcp:127.0.0.1:45400-:23"
+    ]
+   ]
+  },
+  {
+   "id": "es40/vms84",
+   "name": "OpenVMS 8.4 on an ES40",
+   "vendor": "DEC",
+   "family": "AlphaServer ES40",
+   "arch": "alpha",
+   "summary": "OpenVMS Alpha 8.4 on an AlphaServer ES40 in es40",
+   "notes": "The SRM console ROM is on HP's Alpha firmware CDs. At the SRM prompt, 'show device' lists the drives and 'boot dka400' starts the CD.",
+   "unixzoo": "",
+   "engine": "es40",
+   "settings": {
+    "cpu0/idle_detect": "vms"
+   },
+   "cd": [],
+   "options": [
+    [
+     "m",
+     "1024"
+    ],
+    [
+     "bios",
+     "cl67srmrom.exe"
+    ],
+    [
+     "device",
+     "s3-trio64,romfile=86c764x1.bin"
+    ],
+    [
+     "drive",
+     "file=vms84.raw,format=raw,if=scsi,unit=0"
+    ],
+    [
+     "drive",
+     "if=scsi,unit=4,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user"
+    ]
+   ]
+  },
+  {
+   "id": "es40/netbsd",
+   "name": "NetBSD on an ES40",
+   "vendor": "DEC",
+   "family": "AlphaServer ES40",
+   "arch": "alpha",
+   "summary": "NetBSD/alpha on an AlphaServer ES40 in es40",
+   "notes": "The SRM console ROM is on HP's Alpha firmware CDs. At the SRM prompt, 'show device' lists the drives and 'boot dka400' starts the CD.",
+   "unixzoo": "",
+   "engine": "es40",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "m",
+     "1024"
+    ],
+    [
+     "bios",
+     "cl67srmrom.exe"
+    ],
+    [
+     "device",
+     "s3-trio64,romfile=86c764x1.bin"
+    ],
+    [
+     "drive",
+     "file=netbsd.raw,format=raw,if=scsi,unit=0"
+    ],
+    [
+     "drive",
+     "if=scsi,unit=4,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user"
+    ]
+   ]
+  }
+ ]
+}

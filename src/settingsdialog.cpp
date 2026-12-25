@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "settingsdialog.h"
+#include "engine.h"
 #include "ui.h"
 #include "vm.h"
 #include <QApplication>
@@ -28,7 +29,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent)
     h->addWidget(pick);
     v->addLayout(h);
     v->addSpacing(8);
-    v->addWidget(new QLabel(tr("Look for lemu in these folders, top one first, then in PATH:")));
+    v->addWidget(new QLabel(tr("Look for lemu, IRIS, es40 and Previous in these folders, top one first, then where programs usually are:")));
     m_folders = new QListWidget;
     m_folders->addItems(Settings::emulators().folders);
     m_folders->setMaximumHeight(110);
@@ -60,7 +61,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent)
             m_library->setText(d);
     });
     connect(add, &QPushButton::clicked, this, [this] {
-        const QString d = QFileDialog::getExistingDirectory(this, tr("Folder with lemu"));
+        const QString d = QFileDialog::getExistingDirectory(this, tr("Folder with emulators"));
         if (!d.isEmpty() && m_folders->findItems(d, Qt::MatchExactly).isEmpty()) {
             m_folders->addItem(d);
             look();
@@ -109,10 +110,19 @@ void SettingsDialog::look()
                 i->setForeground(c, palette().placeholderText());
         }
     }
+    for (const char *id : {"iris", "es40", "previous"}) {
+        const QString engine = QLatin1StringView(id), bin = Engine::find(engine, e);
+        if (bin.isEmpty())
+            continue;
+        const QString arch = engine == "iris" ? "mips64" : engine == "es40" ? "alpha" : "m68k";
+        auto *i = new QTreeWidgetItem(m_found, {archLabel(arch), "-", (Engine::label(engine) + ' ' + Engine::version(engine, bin)).trimmed(), bin});
+        i->setIcon(0, archIcon(arch));
+        i->setToolTip(3, bin);
+    }
     for (int c = 0; c < 3; ++c)
         m_found->resizeColumnToContents(c);
     m_note->setText(m_found->topLevelItemCount() == 0
-                        ? tr("No lemu found yet. Add a lemu build folder, its source folder, or a kit's folder.")
+                        ? tr("Nothing found yet. Add a lemu build folder, its source folder, or a kit's folder.")
                         : stock ? tr("Grey entries are ordinary QEMU, which lacks many of lemu's machines.")
                                 : tr("A lemu build folder, its source folder, or a kit's folder all work."));
     QApplication::restoreOverrideCursor();

@@ -1,18 +1,22 @@
 # RetroWorkstation
 
 A desktop frontend for [lemu](https://github.com/tenox7/lemu), the QEMU fork for
-vintage computers. Pick a workstation and its operating system, and
+vintage computers. It can also run VMs in [IRIS](https://github.com/techomancer/iris)
+(SGI), [es40](https://github.com/ES40-Emu/es40) (Alpha) and
+[Previous](https://sourceforge.net/projects/previous/) (NeXT). Pick a workstation and its operating system, and
 RetroWorkstation sets up the machine, disks, firmware and network for it.
 
 ![Choosing a system](docs/new-vm.png)
 
-- **150 templates** made from lemu's own recipes: NeXT, Sun, SGI, HP, IBM, DEC, Apple,
+- **159 templates**, nearly all made from lemu's own recipes: NeXT, Sun, SGI, HP, IBM, DEC, Apple,
   Be, Acorn, Amiga, Atari, MIPS, Siemens Nixdorf and PC systems.
 - **No architecture is special.** Machines, CPUs, cards and their options are read
   from the lemu you have, so options such as `hpux-idle` on an HP B160L show up
   by themselves.
 - **Nothing gets lost.** A VM is lemu's own list of options. The pages for storage,
   network and so on edit that list, and "All options" shows all of it.
+- **Imports run scripts.** A shell script that starts lemu becomes a VM, with its
+  disks left where they are.
 - **VMs outlive the window.** They keep running when RetroWorkstation is closed,
   and it finds them again when it opens.
 
@@ -23,13 +27,15 @@ inspired by [AQEMU](https://github.com/tobimensch/aqemu); it shares no code with
 
 ## Status
 
-Early: version 0.1. Developed on macOS. Linux should build, and Windows has code
+Early: version 0.2. Developed on macOS. Linux should build, and Windows has code
 for it, but neither has been tried.
 
-- The guest opens in lemu's own window. There is no built-in screen yet.
+- The guest opens in the emulator's own window. There is no built-in screen yet.
 - Consoles are a tab in lemu's window, not in RetroWorkstation.
+- In IRIS, IRIX 6.5 on an Indy was tried, and in Previous, NeXTSTEP 3.3. The other
+  machines there and all of es40 only had a start and stop with empty disks, and
+  es40's DEC 3000 and 7000 not even that.
 - CDs and floppies changed while a VM runs go back at its next start.
-- VM folders from elsewhere cannot be imported; a new VM can use their files.
 - Two lemu recipes have no template: the AIX PS/2 cluster (two VMs that run
   together) and OS/2 Beta 1 for PowerPC (needs a helper script).
 
@@ -43,11 +49,13 @@ Needs CMake 3.21, a C++20 compiler and Qt 6.4 or newer. On macOS:
     open build/RetroWorkstation.app
 
 Then open Settings and add the folder of your lemu: its source or build folder, or
-an unpacked kit. Plain QEMU works too, for the machines it has.
+an unpacked kit. Plain QEMU works too, for the machines it has. Add the folders of
+IRIS, es40 and Previous there too: their source folders once built, or where the
+programs are. Applications and PATH are searched as well.
 
 ## Use
 
-1. **New** lists the systems. Grey ones need a lemu for an architecture you don't have.
+1. **New** lists the systems. Grey ones need an emulator you don't have.
 2. Give it a name, and an installation CD if you have one.
 3. Choose its files: a new disk, or ones you have. "Find them in a folder" fills in
    everything at once from an unpacked lemu kit. ROMs and NVRAM are copied into the
@@ -55,10 +63,43 @@ an unpacked kit. Plain QEMU works too, for the machines it has.
 
 Each VM is a folder in `~/RetroWorkstation` with `vm.json`, its files and `lemu.log`.
 
+**File > Import run scripts** makes VMs from scripts that start lemu or QEMU. It runs
+each script with a stand-in for lemu that only writes down its options, so import
+only scripts you trust. "Run it with" passes settings or arguments, such as
+`NET=user -cd`.
+
 "Turn off" pulls the plug. Shut old Unix systems down from inside first.
+
+## IRIS, es40 and Previous
+
+lemu's SGI and Alpha machines are less complete than those of IRIS and es40, so a
+new SGI Indy, ES40 or Jensen starts out with those where they are installed. NeXT
+machines start with lemu. The wizard and Edit > Emulator change it at any time.
+
+All of them use the same VM: its disks, CDs, memory, network and ROMs. At each start
+RetroWorkstation writes the emulator's own config file (`iris.toml`, `es40.cfg` or
+`previous/.previous/previous.cfg`) into the VM's folder. Settings only that emulator
+has are under Edit > Emulator, where you can also add any other from its config file.
+
+| | IRIS | es40 | Previous |
+|---|---|---|---|
+| Machines | Indy, Indigo2, O2, Octane, Fuel, Tezro, Origin, Onyx | ES40, Jensen, DEC 3000 and 7000 | all NeXT computers |
+| ROMs | built in | needs yours | built in |
+| Disk images | raw, CHD | raw, qcow2 | raw |
+| Change discs | in its window, Ctrl+F12 | from RetroWorkstation | in its window, F12 |
+| Pause, power button | no | no | no |
+| Port forwarding | yes | no | telnet only, port 42323 |
+| Turn off | at once | at once | asks in its window |
+
+- Disks in a format the emulator cannot read are copied to a raw image, after asking.
+  The original stays, and the two are separate from then on.
+- NVRAM and flash are kept apart for each emulator. The first start in IRIS stops at
+  the PROM menu: choose Start System.
+- A VM with lemu's `-snapshot` option only starts in lemu.
 
 ## Templates
 
+`templates/engines.json` has the machines lemu lacks and is written by hand.
 `templates/lemu.json` is generated. To update it from a newer lemu:
 
     tools/gen_templates.py /path/to/lemu --unixzoo /path/to/unixzoo
@@ -75,6 +116,9 @@ options, so only use it on a lemu you trust. The second folder is a clone of
 separated by `:`). It also starts every template it has a lemu for, with empty
 stand-in files, and lists the ones lemu refuses. Those with a ROM or disk format
 that lemu checks are always refused there.
+
+`test_engine` does the same for IRIS, es40 and Previous. `RW_TEST_ENGINES` has their
+folders, and `RW_TEST_ROMS` a folder with the ROMs es40 needs.
 
 ## License
 

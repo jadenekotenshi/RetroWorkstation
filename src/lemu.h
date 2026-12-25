@@ -10,7 +10,7 @@
 
 struct Machine { QString name, alias, description; int maxCpus = 1; bool isDefault = false; };
 struct Device { QString name, bus, description, category; };
-struct Property { QString name, type, description, def; };
+struct Property { QString name, type, description, def; QStringList choices = {}; };
 
 class Lemu {
 public:

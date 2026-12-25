@@ -26,6 +26,9 @@ QString pickFile(QWidget *parent, FileRef::Role role, const QString &start = {})
 // Runs work off the interface thread behind a "please wait" box.
 bool runBusy(QWidget *parent, const QString &text, const std::function<QString()> &work);
 // Empty on success, else what qemu-img said.
+// Makes raw copies of the disks the VM's emulator cannot read and uses those;
+// the originals stay. Asks first. False: not done.
+bool convertDisks(QWidget *parent, struct Vm &vm, const Emulators &emus);
 QString createImage(const QString &qemuImg, const QString &path, const QString &format, double gigabytes);
 void fillMachines(QComboBox *box, const Lemu *lemu, const QString &current);
 QString machineIn(const QComboBox *box);

@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mainwindow.h"
 #include "editor.h"
+#include "importdialog.h"
 #include "settingsdialog.h"
 #include "ui.h"
 #include "wizard.h"
+#ifndef Q_OS_WIN
+#include <unistd.h>
+#endif
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
@@ -71,13 +75,16 @@ MainWindow::MainWindow()
     auto *wv = new QVBoxLayout(welcome);
     wv->addStretch();
     auto *hello = new QLabel(tr("<h2>No virtual machines yet</h2><p>Pick a workstation and its system, "
-                                "and RetroWorkstation sets up lemu for it.</p>"));
+                                "and RetroWorkstation sets up the emulator for it.</p>"));
     hello->setAlignment(Qt::AlignCenter);
     auto *make = new QPushButton(tr("New virtual machine..."));
     make->setDefault(true);
     auto *where = new QPushButton(tr("Tell RetroWorkstation where lemu is..."));
     wv->addWidget(hello);
     wv->addWidget(make, 0, Qt::AlignCenter);
+    auto *import = new QPushButton(tr("Import run scripts..."));
+    connect(import, &QPushButton::clicked, this, &MainWindow::importScripts);
+    wv->addWidget(import, 0, Qt::AlignCenter);
     wv->addWidget(where, 0, Qt::AlignCenter);
     wv->addStretch();
     m_stack = new QStackedWidget;
@@ -135,6 +142,7 @@ MainWindow::MainWindow()
 
     auto *file = menuBar()->addMenu(tr("File"));
     file->addAction(fresh);
+    file->addAction(act(tr("Import run scripts..."), &MainWindow::importScripts, QKeySequence("Ctrl+I")));
     file->addSeparator();
     auto *prefs = act(tr("Settings..."), &MainWindow::openSettings, QKeySequence::Preferences);
     prefs->setMenuRole(QAction::PreferencesRole);
@@ -243,13 +251,20 @@ void MainWindow::updateItem(const QString &dir)
 
 QString MainWindow::overview(const Vm &v, Runner::State s) const
 {
-    const QString bin = v.emulator.isEmpty() ? Settings::emulators().find(v.arch) : v.emulator;
-    const auto l = Lemu::probe(bin);
+    const bool other = !v.engine.isEmpty();
+    const QString bin = Engine::program(v, Settings::emulators());
+    const auto l = other ? QSharedPointer<Lemu>() : Lemu::probe(bin);
     const auto row = [](const QString &k, const QString &val) {
         return val.isEmpty() ? QString() : "<tr><td style=\"padding-right:14px\"><b>" + k + "</b></td><td>" + val + "</td></tr>";
     };
     QString h = "<p>" + v.summary.toHtmlEscaped() + "</p>";
-    if (!l)
+    if (other && !QFileInfo(bin).isExecutable())
+        h += tr("<p style=\"color:#c0392b\"><b>%1 is not here.</b> Get it from <a href=\"%2\">%2</a> and add its folder in "
+                "Settings, or choose another emulator with Edit.</p>").arg(Engine::label(v.engine), Engine::home(v.engine));
+    else if (other && !Engine::toConvert(v).isEmpty())
+        h += tr("<p>%1 cannot read some of its disks as they are. RetroWorkstation offers to copy them at the start.</p>")
+                 .arg(Engine::label(v.engine));
+    else if (!l && !other)
         h += tr("<p style=\"color:#c0392b\"><b>No lemu for %1.</b> Add its folder in Settings.</p>").arg(archLabel(v.arch));
     else if (!l->isLemu)
         h += tr("<p style=\"color:#b9770e\">This would use ordinary QEMU, which lacks many of lemu's machines.</p>");
@@ -261,10 +276,11 @@ QString MainWindow::overview(const Vm &v, Runner::State s) const
     if (!gone.isEmpty())
         h += tr("<p style=\"color:#c0392b\"><b>Files still missing:</b></p><ul>%1</ul>"
                 "<p>Put them in the VM's folder under these names, or choose others with Edit.</p>").arg(gone.join(QString()));
+    const QString engineMachine = Engine::machineName(v);
     const Machine *m = l ? l->machine(v.machine()) : nullptr;
     h += "<table cellspacing=\"4\">";
     h += row(tr("State"), stateText(s));
-    h += row(tr("Machine"), (m && !m->description.isEmpty() ? m->description + " (" + v.machine() + ")" : v.machine()).toHtmlEscaped());
+    h += row(tr("Machine"), (other ? engineMachine : m && !m->description.isEmpty() ? m->description + " (" + v.machine() + ")" : v.machine()).toHtmlEscaped());
     h += row(tr("Architecture"), archLabel(v.arch));
     const QString mem = v.options.value("m");
     h += row(tr("Memory"), mem.isEmpty() ? tr("machine default") : mem.toHtmlEscaped() + (mem.back().isDigit() ? " MB" : ""));
@@ -284,7 +300,7 @@ QString MainWindow::overview(const Vm &v, Runner::State s) const
                                     (n.model.isEmpty() ? QString() : ", " + n.model.toHtmlEscaped()) +
                                     (ports.isEmpty() ? QString() : "<br>" + ports.join("<br>")));
     }
-    h += row(tr("lemu"), bin.toHtmlEscaped());
+    h += row(tr("Emulator"), (Engine::label(v.engine) + ": " + bin).toHtmlEscaped());
     h += row(tr("Folder"), v.dir.toHtmlEscaped());
     if (!v.unixzoo.isEmpty())
         h += row("UNIX ZOO", "<a href=\"https://www.unixzoo.com/\">" + v.unixzoo.toHtmlEscaped() + "</a>");
@@ -303,6 +319,12 @@ void MainWindow::showCurrent()
     m_open->setEnabled(v);
     for (QAction *a : {m_pause, m_button, m_reset, m_off, m_mediaAction})
         a->setEnabled(ready);
+    const Runner *r = v ? runner(v->dir) : nullptr;
+    if (ready && !r->full()) {                  // what the others can be asked to do
+        m_pause->setEnabled(false);
+        m_button->setEnabled(false);
+        m_reset->setEnabled(r->controlled());
+    }
     m_pause->setText(s == Runner::Paused ? tr("Resume") : tr("Pause"));
     if (!v)
         return;
@@ -324,6 +346,14 @@ void MainWindow::newVm()
         reload(w.vm.dir);
 }
 
+void MainWindow::importScripts()
+{
+    ImportDialog d(this);
+    d.exec();
+    if (!d.made.isEmpty())
+        reload(d.made.first());
+}
+
 void MainWindow::editVm()
 {
     if (!m_edit->isEnabled())
@@ -335,23 +365,76 @@ void MainWindow::editVm()
 
 void MainWindow::startVm()
 {
-    const Vm v = *current();
-    const QString bin = v.emulator.isEmpty() ? Settings::emulators().find(v.arch) : v.emulator;
+    Vm v = *current();
+    const Emulators emus = Settings::emulators();
+    const QString bin = Engine::program(v, emus);
     QString error;
-    const auto l = Lemu::probe(bin, &error);
-    if (!l) {
+    const bool other = !v.engine.isEmpty();
+    if (other && !QFileInfo(bin).isExecutable()) {
+        QMessageBox::warning(this, v.name, tr("%1 is not here yet. Add its folder in Settings, or choose another emulator "
+                                              "for this VM with Edit.").arg(Engine::label(v.engine)));
+        return;
+    }
+    const auto l = other ? QSharedPointer<Lemu>() : Lemu::probe(bin, &error);
+    if (!l && !other) {
         QMessageBox::warning(this, v.name, bin.isEmpty() ? tr("There is no lemu for %1 yet. Add its folder in Settings.")
                                                                .arg(archLabel(v.arch)) : error);
         return;
     }
-    QStringList gone;
-    for (const FileRef &f : v.missing(l->dataDirs))
-        gone << roleName(f.role) + ": " + v.path(f.path);
+    QStringList gone, discs;
+    for (const FileRef &f : v.missing(l ? l->dataDirs : QStringList()))
+        (f.role == FileRef::Cdrom || f.role == FileRef::Floppy ? discs : gone) << roleName(f.role) + ": " + v.path(f.path);
+    if (gone.isEmpty() && !discs.isEmpty()) {   // eg on a disk that is not plugged in
+        if (QMessageBox::question(this, v.name, tr("These are missing:\n\n%1\n\nStart with those drives empty this time?")
+                                                    .arg(discs.join('\n'))) != QMessageBox::Yes)
+            return;
+        for (const DriveInfo &d : v.options.drives())
+            if ((d.role == FileRef::Cdrom || d.role == FileRef::Floppy) && !d.file.isEmpty() && !QFileInfo::exists(v.path(d.file)))
+                v.options.setDriveFile(d, {}, {});
+    }
     if (!gone.isEmpty()) {
         QMessageBox::warning(this, v.name, tr("These files are missing:\n\n%1").arg(gone.join('\n')));
         return;
     }
-    if (!runner(v.dir)->start(v, bin, l->launchArgs, &error))
+#ifdef Q_OS_MACOS
+    // macOS lets only root bridge; lemu has a helper for that, installed once
+    Vm nat = v;
+    if (const QString helper = "/usr/local/bin/lemu-vmnet"; l && nat.useNat() && geteuid() != 0 && !QFileInfo::exists(helper)) {
+        QMessageBox box(QMessageBox::Question, v.name, tr("Start %1 with a private network this time?").arg(v.name),
+                        QMessageBox::Cancel, this);
+        QString have = QFileInfo(bin).absolutePath() + "/lemu-vmnet";
+        box.setInformativeText(tr("It is set to join your own network, which needs lemu's helper. To install that once, run this in "
+                                  "Terminal:\n\nsudo install -o root -g admin -m 4750 \"%1\" %2\n\nWith a private network the "
+                                  "guest can reach out, but other computers cannot reach it.")
+                                   .arg(QFileInfo::exists(have) ? have : "lemu-vmnet", helper));
+        box.setTextInteractionFlags(Qt::TextSelectableByMouse);
+        auto *yes = box.addButton(tr("Use a private network"), QMessageBox::AcceptRole);
+        box.exec();
+        if (box.clickedButton() != yes)
+            return;
+        v = nat;
+    }
+#endif
+    if (!Engine::toConvert(v).isEmpty()) {
+        Vm changed = *current();                // without the drives emptied above for this time only
+        if (!convertDisks(this, changed, emus))
+            return;
+        if (!changed.save(&error)) {
+            QMessageBox::warning(this, v.name, error);
+            return;
+        }
+        reload(changed.dir);
+        startVm();
+        return;
+    }
+    Launch launch;
+    if (!Engine::prepare(v, bin, &launch, &error)) {
+        QMessageBox::warning(this, v.name, error);
+        return;
+    }
+    if (l)
+        launch.args << l->launchArgs;
+    if (!runner(v.dir)->start(launch, &error))
         QMessageBox::warning(this, v.name, error);
 }
 
@@ -362,17 +445,30 @@ void MainWindow::powerOff()
                     tr("Turn %1 off at once?").arg(v.name), QMessageBox::Cancel, this);
     box.setInformativeText(tr("This is like pulling the plug: an old Unix that is still running may damage its disk. "
                               "Shut the guest down from inside first."));
+    const bool previous = v.engine == "previous";
+    if (previous)
+        box.setInformativeText(box.informativeText() + "\n\n" + tr("Previous will ask once more in its own window."));
     auto *yes = box.addButton(tr("Turn off"), QMessageBox::DestructiveRole);
+    // only when asking nicely did not help
+    QPushButton *force = nullptr;
+    if (runner(v.dir)->askedOff()) {
+        force = box.addButton(tr("Force it"), QMessageBox::DestructiveRole);
+        box.setInformativeText(box.informativeText() + "\n\n" + tr("It was asked to end already. Forcing it can lose what the guest wrote last."));
+    }
     box.setDefaultButton(QMessageBox::Cancel);
     box.exec();
-    if (box.clickedButton() == yes)
+    if (box.clickedButton() == yes) {
         runner(v.dir)->powerOff();
+        if (previous)
+            statusBar()->showMessage(tr("Answer the question in Previous's window."), 10000);
+    } else if (force && box.clickedButton() == force)
+        runner(v.dir)->powerOff(true);
 }
 
 void MainWindow::trashVm()
 {
     const Vm v = *current();
-    if (QMessageBox::question(this, v.name, tr("Move %1 and everything in its folder to the trash?\n\n%2")
+    if (QMessageBox::question(this, v.name, tr("Move %1 and everything in its folder to the trash?\n\n%2\n\nFiles it uses from other folders stay.")
                               .arg(v.name, v.dir)) != QMessageBox::Yes)
         return;
     if (!QFile::moveToTrash(v.dir)) {
@@ -389,8 +485,13 @@ void MainWindow::fillMedia()
     const Vm *v = current();
     if (!v)
         return;
-    m_media->addAction(tr("Asking lemu..."))->setEnabled(false);
     Runner *r = runner(v->dir);
+    if (!r->controlled()) {
+        m_media->addAction(v->engine == "previous" ? tr("Press F12 in Previous's window to change discs")
+                                                   : tr("Press Ctrl+F12 in IRIS's window to change discs"))->setEnabled(false);
+        return;
+    }
+    m_media->addAction(tr("Asking..."))->setEnabled(false);
     r->media([this, r](const QList<Medium> &l) {
         m_media->clear();
         for (const Medium &m : l) {

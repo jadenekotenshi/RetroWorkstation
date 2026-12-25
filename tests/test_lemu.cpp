@@ -29,6 +29,13 @@ class TestLemu : public QObject {
             }
         }
     }
+    static bool start(Runner &r, const Vm &v, const QString &program, const QStringList &extra, QString *e) {
+        Launch l;
+        if (!Engine::prepare(v, program, &l, e))
+            return false;
+        l.args << extra;
+        return r.start(l, e);
+    }
 private slots:
     void initTestCase() {
         emus.folders = qEnvironmentVariable("RW_TEST_LEMU").split(':', Qt::SkipEmptyParts);
@@ -80,8 +87,8 @@ private slots:
         QVERIFY(v.save());
         QString e;
         auto first = std::make_unique<Runner>(v.dir);
-        QVERIFY2(first->start(v, b, {}, &e), qPrintable(e));
-        QVERIFY(!first->start(v, b, {}, &e));
+        QVERIFY2(start(*first, v, b, Lemu::probe(b)->launchArgs, &e), qPrintable(e));
+        QVERIFY(!start(*first, v, b, Lemu::probe(b)->launchArgs, &e));
         QTRY_COMPARE_WITH_TIMEOUT(first->state(), Runner::Running, 8000);
         first->pause();
         QTRY_COMPARE(first->state(), Runner::Paused);
@@ -134,7 +141,7 @@ private slots:
         Runner r(v.dir);
         QSignalSpy failed(&r, &Runner::failed);
         QString e;
-        QVERIFY2(r.start(v, l->binary, l->launchArgs, &e), qPrintable(e));
+        QVERIFY2(start(r, v, l->binary, l->launchArgs, &e), qPrintable(e));
         QTRY_COMPARE_WITH_TIMEOUT(r.state(), Runner::Running, 8000);
         QTest::qWait(qEnvironmentVariableIntValue("RW_TEST_SECONDS") * 1000);
         bool done = false;
@@ -158,7 +165,7 @@ private slots:
         Runner r(v.dir);
         QSignalSpy failed(&r, &Runner::failed);
         QString e;
-        QVERIFY(r.start(v, b, {}, &e));
+        QVERIFY(start(r, v, b, {}, &e));
         QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, 5000);
         QVERIFY2(failed[0][0].toString().contains("nosuchmachine"), qPrintable(failed[0][0].toString()));
         QCOMPARE(r.state(), Runner::Stopped);

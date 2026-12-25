@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The windows, driven off screen. RW_TEST_SHOTS: a folder for pictures.
+#include "engine.h"
 #include "editor.h"
+#include "importdialog.h"
+#include "import.h"
 #include "mainwindow.h"
 #include "settingsdialog.h"
 #include "ui.h"
 #include "wizard.h"
+#include <QTimer>
+#include <QProcess>
+#include <QMessageBox>
 #include <QComboBox>
 #include <QDir>
 #include <QLineEdit>
@@ -87,6 +93,72 @@ private slots:
         s.show();
         shot(&s, "settings");
     }
+    // RW_TEST_SCRIPTS: a folder of run scripts to try.
+    void engineChoice() {
+        const QStringList folders = qEnvironmentVariable("RW_TEST_ENGINES").split(':', Qt::SkipEmptyParts);
+        if (folders.isEmpty())
+            QSKIP("RW_TEST_ENGINES is not set");
+        const QStringList before = Settings::emulators().folders;
+        Settings::setFolders(before + folders);
+        const Emulators emus = Settings::emulators();
+        if (Engine::find("iris", emus).isEmpty() || emus.tool("qemu-img").isEmpty())
+            QSKIP("needs IRIS and qemu-img");
+        Vm v = make("indy/irix65", "Indy", tmp.path());
+        QCOMPARE(v.engine, "iris");
+        QVERIFY(QFile::exists(v.path("irix65.raw")));
+        const Vm octane = make("iris/octane-irix65", "Octane", tmp.path());
+        QCOMPARE(octane.engine, "iris");
+        {
+            MainWindow m;
+            m.show();
+            shot(&m, "main-engines");
+            SettingsDialog s;
+            s.show();
+            shot(&s, "settings-engines");
+            Editor e(v);
+            e.show();
+            e.findChild<QListWidget *>()->setCurrentRow(1);
+            shot(&e, "editor-iris");
+        }
+        // a qcow2 disk gets a raw copy, and stays
+        QProcess p;
+        p.start(emus.tool("qemu-img"), {"create", "-f", "qcow2", v.path("old.qcow2"), "8M"});
+        QVERIFY(p.waitForFinished() && p.exitCode() == 0);
+        for (const DriveInfo &d : v.options.drives())
+            if (d.role == FileRef::Disk)
+                v.options.setDriveFile(d, "old.qcow2", "qcow2");
+        QCOMPARE(Engine::toConvert(v).size(), 1);
+        QTimer answer;
+        connect(&answer, &QTimer::timeout, [] {
+            if (auto *b = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+                b->button(QMessageBox::Yes)->click();
+        });
+        answer.start(50);
+        QVERIFY(convertDisks(nullptr, v, emus));
+        QVERIFY(Engine::toConvert(v).isEmpty());
+        QCOMPARE(QFileInfo(v.path("old.raw")).size(), 8 << 20);
+        QVERIFY(QFile::exists(v.path("old.qcow2")));
+        Settings::setFolders(before);
+    }
+    void importWindow() {
+        const QString from = qEnvironmentVariable("RW_TEST_SCRIPTS");
+        if (from.isEmpty())
+            QSKIP("RW_TEST_SCRIPTS is not set");
+        Settings::setLibrary(tmp.path() + "/imported");
+        ImportDialog d;
+        d.show();
+        d.add(findScripts(from));
+        d.run();
+        shot(&d, "import");
+        for (const Vm &v : loadLibrary(Settings::library())) {
+            qInfo().noquote() << v.name << '|' << v.arch << '|' << v.emulator << '|' << v.display;
+            for (const Option &o : v.options)
+                qInfo().noquote() << "   -" + o.name << o.value;
+            for (const FileRef &f : v.missing())
+                qInfo().noquote() << "   MISSING" << f.path;
+        }
+        Settings::setLibrary(tmp.path() + "/library");
+    }
     void editorPages() {
         Vm v;
         for (const Template &t : loadTemplates())
@@ -96,13 +168,13 @@ private slots:
         const OptionList before = v.options;
         Editor e(v);
         e.show();
-        for (int i = 0; i < 7; ++i) {
+        for (int i = 0; i < 8; ++i) {
             e.showPage(i);
             shot(&e, QString("editor%1").arg(i));
         }
         QCOMPARE(e.vm.options, before);         // looking changes nothing
 
-        e.showPage(2);
+        e.showPage(3);
         with<QPushButton>(&e, "Add CD drive")->click();
         QCOMPARE(e.vm.options.drives().size(), 2);
         shot(&e, "editor2-cd");
@@ -117,7 +189,7 @@ private slots:
         v.options = {{"M", "B160L", true}, {"nic", nic, true}};
         Editor e(v);
         e.show();
-        e.showPage(3);
+        e.showPage(4);
         auto *box = e.findChildren<QComboBox *>().first();
         for (QComboBox *c : e.findChildren<QComboBox *>())
             if (c->findData("user") >= 0)

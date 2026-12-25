@@ -13,22 +13,50 @@
 #include <signal.h>
 #endif
 
+// When a process started: tells it from a later one with the same number.
+static QString startedAt(qint64 pid)
+{
+#ifdef Q_OS_WIN
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, DWORD(pid));
+    FILETIME made{}, x;
+    if (h) {
+        GetProcessTimes(h, &made, &x, &x, &x);
+        CloseHandle(h);
+    }
+    return QString::number((quint64(made.dwHighDateTime) << 32) | made.dwLowDateTime);
+#else
+    QProcess p;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert("LC_ALL", "C");
+    env.insert("TZ", "UTC");
+    p.setProcessEnvironment(env);
+    p.start("ps", {"-o", "lstart=", "-p", QString::number(pid)});
+    p.waitForFinished(2000);
+    return QString::fromUtf8(p.readAllStandardOutput()).simplified();
+#endif
+}
+
 Runner::Runner(const QString &dir, QObject *parent) : QObject(parent), m_dir(dir)
 {
-    m_retry.setInterval(100);
     connect(&m_retry, &QTimer::timeout, this, &Runner::tryConnect);
-    connect(&m_socket, &QLocalSocket::readyRead, this, &Runner::readLines);
-    connect(&m_socket, &QLocalSocket::disconnected, this, [this] {
-        // lemu shuts the socket a moment before it is gone and its disks are free
+    connect(&m_local, &QLocalSocket::readyRead, this, &Runner::readLines);
+    connect(&m_tcp, &QTcpSocket::readyRead, this, &Runner::readLines);
+    const auto gone = [this] {
+        // it shuts the socket a moment before it is gone and its disks are free
         m_ready = false;
-        m_retry.start();
-    });
+        watch();
+    };
+    connect(&m_local, &QLocalSocket::disconnected, this, gone);
+    connect(&m_tcp, &QTcpSocket::disconnected, this, gone);
 }
 
 Runner::~Runner()
 {
-    m_socket.disconnect(this);      // the VM goes on without us
+    m_local.disconnect(this);       // the VM goes on without us
+    m_tcp.disconnect(this);
 }
+
+void Runner::watch() { m_retry.start(m_port ? 300 : 100); }
 
 void Runner::setState(State s)
 {
@@ -54,44 +82,54 @@ bool Runner::alive() const
 #endif
 }
 
-bool Runner::start(const Vm &vm, const QString &binary, const QStringList &extraArgs, QString *error)
+bool Runner::start(const Launch &launch, QString *error)
 {
     if (m_state != Stopped) {
         *error = tr("It is already running.");
         return false;
     }
-    // Unix socket names are limited to about 100 bytes, so not in the VM's folder
-    const QString id = "rws-" + QUuid::createUuid().toString(QUuid::Id128).left(12);
-    QStringList args = vm.arguments() + extraArgs;
+    QStringList args = launch.args;
+    m_socketName.clear();
+    m_port = launch.qmpPort;
+    m_label = launch.label;
+    if (launch.qmpSocket) {
+        // Unix socket names are limited to about 100 bytes, so not in the VM's folder
+        const QString id = "rws-" + QUuid::createUuid().toString(QUuid::Id128).left(12);
 #ifdef Q_OS_WIN
-    m_socketName = id;
-    args << "-qmp" << "pipe:" + id;
+        m_socketName = id;
+        args << "-qmp" << "pipe:" + id;
 #else
-    m_socketName = QDir::tempPath() + '/' + id;
-    args << "-qmp" << "unix:" + m_socketName + ",server=on,wait=off";
+        m_socketName = QDir::tempPath() + '/' + id;
+        args << "-qmp" << "unix:" + m_socketName + ",server=on,wait=off";
 #endif
+    }
     QFile::remove(logFile());
     QProcess p;
-    p.setProgram(binary);
+    p.setProgram(launch.program);
     p.setArguments(args);
     p.setWorkingDirectory(m_dir);
     p.setStandardInputFile(QProcess::nullDevice());
     p.setStandardOutputFile(logFile(), QIODevice::Append);
     p.setStandardErrorFile(logFile(), QIODevice::Append);
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert("SDL_MOUSE_FOCUS_CLICKTHROUGH", "1");    // as lemu's kits do
+    for (auto i = launch.environment.begin(); i != launch.environment.end(); ++i)
+        env.insert(i.key(), i.value());
     p.setProcessEnvironment(env);
     if (!p.startDetached(&m_pid)) {
-        *error = tr("Cannot start %1: %2").arg(binary, p.errorString());
+        *error = tr("Cannot start %1: %2").arg(launch.program, p.errorString());
         return false;
     }
+    QJsonObject o{{"pid", m_pid}, {"socket", m_socketName}, {"port", m_port}, {"label", m_label}};
+    if (m_socketName.isEmpty())
+        o["started"] = startedAt(m_pid);
     QFile run(m_dir + "/run.json");
     if (run.open(QIODevice::WriteOnly))
-        run.write(QJsonDocument(QJsonObject{{"pid", m_pid}, {"socket", m_socketName}}).toJson());
+        run.write(QJsonDocument(o).toJson());
     m_clean = false;
+    m_asked = false;
     m_since.start();
-    m_retry.start();
     setState(Starting);
+    watch();
     return true;
 }
 
@@ -103,21 +141,29 @@ bool Runner::attach()
     const QJsonObject o = QJsonDocument::fromJson(run.readAll()).object();
     m_pid = o["pid"].toInteger();
     m_socketName = o["socket"].toString();
+    m_port = o["port"].toInt();
+    m_label = o["label"].toString("lemu");
     // The process number may have been given to another program since; the
-    // socket cannot, so only the socket says the VM is still there.
-    QLocalSocket probe;
-    probe.connectToServer(m_socketName);
-    if (!alive() || !probe.waitForConnected(500)) {
+    // socket cannot, and without one the start time tells.
+    bool ours = alive();
+    if (ours && !m_socketName.isEmpty()) {
+        QLocalSocket probe;
+        probe.connectToServer(m_socketName);
+        ours = probe.waitForConnected(500);
+        probe.abort();
+    } else if (ours)
+        ours = !o["started"].toString().isEmpty() && startedAt(m_pid) == o["started"].toString();
+    if (!ours) {
         run.close();
         run.remove();
         m_pid = 0;
         return false;
     }
-    probe.abort();
     m_clean = false;
+    m_asked = false;
     m_since.start();
-    m_retry.start();
     setState(Starting);
+    watch();
     return true;
 }
 
@@ -127,16 +173,29 @@ void Runner::tryConnect()
         ended();
         return;
     }
-    if (m_socket.state() == QLocalSocket::UnconnectedState)
-        m_socket.connectToServer(m_socketName);
-    if (m_socket.state() == QLocalSocket::ConnectedState)
-        m_retry.stop();
+    if (m_port) {
+        if (m_tcp.state() == QAbstractSocket::UnconnectedState) {
+            m_socket = &m_tcp;
+            m_tcp.connectToHost("127.0.0.1", quint16(m_port));
+        }
+        if (m_tcp.state() == QAbstractSocket::ConnectedState)
+            m_retry.stop();
+    } else if (!m_socketName.isEmpty()) {
+        if (m_local.state() == QLocalSocket::UnconnectedState) {
+            m_socket = &m_local;
+            m_local.connectToServer(m_socketName);
+        }
+        if (m_local.state() == QLocalSocket::ConnectedState)
+            m_retry.stop();
+    } else if (m_state == Starting && m_since.elapsed() > 1500)
+        setState(Running);                      // nothing to ask: a config it dislikes ends it sooner
 }
 
 void Runner::ended()
 {
     m_retry.stop();
-    m_socket.abort();
+    m_local.abort();
+    m_tcp.abort();
     m_retry.stop();                             // abort() may have started it again
     m_pid = 0;
     m_ready = false;
@@ -146,11 +205,13 @@ void Runner::ended()
     if (!m_socketName.isEmpty())
         QFile::remove(m_socketName);
 #endif
-    const bool early = m_state == Starting, clean = m_clean;
+    // Only lemu says goodbye; the others may simply have had their window closed.
+    const bool early = m_state == Starting || (m_socketName.isEmpty() && m_since.elapsed() < 5000);
+    const bool clean = m_clean || (m_socketName.isEmpty() && !early && !logTail().contains("Emulator Failure"));
     setState(Stopped);
     if (!clean)
-        emit failed(early ? tr("lemu could not start this VM.\n\n%1").arg(logTail())
-                          : tr("lemu ended unexpectedly.\n\n%1").arg(logTail()));
+        emit failed(early ? tr("%1 could not start this VM.\n\n%2").arg(m_label, logTail())
+                          : tr("%1 ended unexpectedly.\n\n%2").arg(m_label, logTail()));
 }
 
 QString Runner::logTail() const
@@ -165,14 +226,14 @@ QString Runner::logTail() const
 
 void Runner::readLines()
 {
-    while (m_socket.canReadLine()) {
-        const QJsonObject o = QJsonDocument::fromJson(m_socket.readLine()).object();
+    while (m_socket->canReadLine()) {
+        const QJsonObject o = QJsonDocument::fromJson(m_socket->readLine()).object();
         if (o.contains("QMP")) {
             m_ready = true;
             command("qmp_capabilities");
             command("query-status", {}, [this](const QJsonObject &r) {
                 const QString s = r["return"].toObject()["status"].toString();
-                setState(s == "running" ? Running : Paused);
+                setState(s == "running" || (m_port && s == "prelaunch") ? Running : Paused);
             });
         } else if (o.contains("event"))
             onEvent(o);
@@ -204,14 +265,33 @@ void Runner::command(const QString &name, const QJsonObject &args, Reply reply)
     if (!args.isEmpty())
         o["arguments"] = args;
     m_replies[id] = reply;
-    m_socket.write(QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n');
+    m_socket->write(QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n');
 }
 
 void Runner::pause() { command("stop"); }
 void Runner::resume() { command("cont"); }
 void Runner::reset() { command("system_reset"); }
 void Runner::powerButton() { command("system_powerdown"); }
-void Runner::powerOff() { command("quit"); }
+void Runner::powerOff(bool force)
+{
+    if (!force && m_socketName.size()) {
+        command("quit");
+        return;
+    }
+    // A normal request to end: IRIS and es40 close their disks and go, Previous
+    // first asks in its window. There a second request would mean "no".
+    m_clean = true;
+    m_asked = true;
+    if (!force && m_ready) {
+        command("quit");
+        return;
+    }
+#ifdef Q_OS_WIN
+    QProcess::startDetached("taskkill", QStringList{"/PID", QString::number(m_pid)} + (force ? QStringList{"/F"} : QStringList()));
+#else
+    ::kill(pid_t(m_pid), force ? SIGKILL : SIGTERM);
+#endif
+}
 
 void Runner::media(std::function<void(QList<Medium>)> done)
 {

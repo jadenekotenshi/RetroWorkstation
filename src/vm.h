@@ -9,13 +9,18 @@ struct Vm {
     QString family, templateId, unixzoo;
     QString emulator;                     // a binary of its own, else found by arch
     QString display;                      // lemu -display value; empty: lemu's default
+    // Bridged networks changed to lemu's private one (NAT). False: there were none.
+    bool useNat();
+    QString engine;                       // empty: lemu; else see engine.h
+    QString engineProgram;                // a copy of its own, else the one found
+    Props settings;                       // what only that engine has
     OptionList options;
     OptionList cd;                        // how its lemu recipe attaches a CD drive
 
     bool load(const QString &dir, QString *error = nullptr);
     bool save(QString *error = nullptr) const;
     QString path(const QString &file) const;      // relative names are in dir
-    // Files that must be there before lemu can start. dataDirs: lemu's own.
+    // Files that must be there before it can start. dataDirs: lemu's own.
     QList<FileRef> missing(const QStringList &dataDirs = {}) const;
     QStringList arguments() const;
     QString machine() const { return Props(options.value("M")).type(); }
@@ -24,6 +29,8 @@ struct Vm {
 struct Template {
     QString id, name, vendor, family, arch, summary, notes, unixzoo;
     OptionList options, cd;
+    QString engine;
+    Props settings;
     Vm instantiate() const;
 };
 QList<Template> loadTemplates(QString *error = nullptr);
