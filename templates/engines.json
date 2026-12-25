@@ -323,7 +323,7 @@
    "family": "AlphaServer ES40",
    "arch": "alpha",
    "summary": "OpenBSD/alpha on an AlphaServer ES40 in es40",
-   "notes": "The SRM console ROM is on HP's Alpha firmware CDs. At the SRM prompt, 'show device' lists the drives and 'boot dka400' starts the CD. Once installed, start it with 'boot dka0'. It has no network yet: es40's card and OpenBSD's driver do not get along.",
+   "notes": "The SRM console ROM is on HP's Alpha firmware CDs. At the SRM prompt, 'show device' lists the drives and 'boot dka400' starts the CD. Once installed, start it with 'boot dka0'. Its network needs an es40 whose DEC 21143 polls for packets by itself (CSR0 transmit automatic polling); without that, OpenBSD reports 'dc0: watchdog timeout'.",
    "unixzoo": "",
    "engine": "es40",
    "settings": {},

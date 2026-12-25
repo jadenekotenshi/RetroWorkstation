@@ -36,7 +36,8 @@ for it, but neither has been tried.
 - Taking the mouse needs X11 on Linux; Wayland does not let programs move the pointer.
 - In IRIS, IRIX 6.5 on an Indy was tried, and in Previous, NeXTSTEP 3.3. In es40,
   NetBSD 10.0 and OpenBSD 7.8 were installed on an ES40 and start from its disk, as text
-  consoles. OpenBSD has no network there. The other machines only had a start and stop with
+  consoles. OpenBSD has no network there unless es40 is patched: its DEC 21143
+  ignores transmit automatic polling. The other machines only had a start and stop with
   empty disks, and es40's DEC 3000 and 7000 not even that.
 - CDs and floppies changed while a VM runs go back at its next start.
 - Two lemu recipes have no template: the AIX PS/2 cluster (two VMs that run
