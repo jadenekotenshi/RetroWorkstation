@@ -34,9 +34,10 @@ for it, but neither has been tried.
 - The built-in screen is for lemu only. IRIS, es40 and Previous open their own window,
   and so does lemu on Windows.
 - Taking the mouse needs X11 on Linux; Wayland does not let programs move the pointer.
-- In IRIS, IRIX 6.5 on an Indy was tried, and in Previous, NeXTSTEP 3.3. The other
-  machines there and all of es40 only had a start and stop with empty disks, and
-  es40's DEC 3000 and 7000 not even that.
+- In IRIS, IRIX 6.5 on an Indy was tried, and in Previous, NeXTSTEP 3.3. es40's ES40
+  reaches its SRM prompt with the V7.3-1 console and loads a kernel from CD, but no
+  system was installed on it yet. The other machines only had a start and stop with
+  empty disks, and es40's DEC 3000 and 7000 not even that.
 - CDs and floppies changed while a VM runs go back at its next start.
 - Two lemu recipes have no template: the AIX PS/2 cluster (two VMs that run
   together) and OS/2 Beta 1 for PowerPC (needs a helper script).
@@ -109,6 +110,8 @@ has are under Edit > Emulator, where you can also add any other from its config 
 - NVRAM and flash are kept apart for each emulator. The first start in IRIS stops at
   the PROM menu: choose Start System.
 - A VM with lemu's `-snapshot` option only starts in lemu.
+- es40's S3 Trio64 needs a real S3 BIOS, `86c764x1.bin`. Without one, an ES40 gets a
+  plain VGA card with the free BIOS from your lemu folder.
 
 ## Templates
 

@@ -188,6 +188,23 @@ private slots:
         QVERIFY(has(Engine::config(v, 5001), {"sys0 = clipper", "memory.bits = 30;", "qmp.port = 5001;", "cl67srmrom.exe\";",
             "disk0.0 = file", "disk0.4 = file", "cdrom = true;", "type = \"slirp\";", "mac = \"52-54-00-4f-53-64\";",
             "idle_detect = \"tru64\";", "wait_for_connection = false;", "pci1.1 = es1371", "video.linear = false;"}));
+        QVERIFY(!Engine::config(v, 0).contains("pci0.2"));      // no BIOS here for either card
+        {
+            QTemporaryDir tmp;
+            v.dir = tmp.path();
+            const auto put = [&](const QString &name) { QFile f(v.path(name)); QVERIFY(f.open(QIODevice::WriteOnly) && f.write("x") == 1); };
+            for (const FileRef &f : v.missing())
+                QVERIFY(f.path != "86c764x1.bin");
+            QString e;
+            Launch l;
+            QVERIFY(!Engine::prepare(v, "es40", &l, &e) && e.contains("86c764x1.bin"));
+            put("free.bin");
+            l.vgaBios = v.path("free.bin");
+            QVERIFY2(Engine::prepare(v, "es40", &l, &e), qPrintable(e));
+            QVERIFY(has(Engine::config(v, 0), {"pci0.2 = vga", "es40-vgabios.bin\";"}));
+            put("86c764x1.bin");
+            QVERIFY(has(Engine::config(v, 0), {"pci0.2 = s3", "86c764x1.bin\";"}));
+        }
         v = vm("jensen/osf32c");
         v.engine = "es40";
         QVERIFY(has(Engine::config(v, 0), {"sys0 = jensen", "memory.bits = 27;", "cpu0 = ev4", "isa0.2 = aha1742", "isa0.3 = de422",

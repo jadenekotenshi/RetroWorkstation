@@ -370,13 +370,16 @@ void FilesPage::initializePage()
             action->addItem(tr("New empty disk, size in GB:"), Create);
         if (own)
             action->addItem(tr("The one that comes with lemu"), Lemus);
+        if (Engine::replaceable(w->vm, f))
+            action->addItem(tr("None: use a plain VGA card"), Later);
         if (f.blankSize)
             action->addItem(tr("Blank: the machine's own defaults"), Blank);
         if (f.role == FileRef::Cdrom || f.role == FileRef::Floppy)
             action->addItem(tr("Leave the drive empty"), Empty);
         action->addItem(tr("Use this file:"), Use);
-        action->addItem(tr("Decide later"), Later);
-        if (action->count() == 2)
+        if (!Engine::replaceable(w->vm, f))
+            action->addItem(tr("Decide later"), Later);
+        if (action->count() == 2 && !Engine::replaceable(w->vm, f))
             action->setCurrentIndex(1);
         const auto update = [action, path, pick] {
             const int a = action->currentData().toInt();

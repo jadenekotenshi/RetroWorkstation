@@ -63,6 +63,7 @@ private slots:
         }
         QString e;
         Launch l;
+        l.vgaBios = Emulators(qEnvironmentVariable("RW_TEST_LEMU").split(':', Qt::SkipEmptyParts)).vgaBios();
         QVERIFY2(Engine::prepare(v, program, &l, &e), qPrintable(e));
         if (engine == "previous") {
             l.environment["SDL_VIDEO_DRIVER"] = "dummy";

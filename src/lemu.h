@@ -43,5 +43,6 @@ public:
     QString find(const QString &arch) const;
     QString tool(const QString &name, const QString &nextTo = {}) const;      // qemu-img
     QStringList arches() const;
+    QString vgaBios() const;            // the free one lemu comes with
     QStringList folders;
 };

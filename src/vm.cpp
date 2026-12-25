@@ -130,7 +130,7 @@ QList<FileRef> Vm::missing(const QStringList &dataDirs) const
 {
     QList<FileRef> out;
     for (const FileRef &f : options.files(arch)) {
-        if (!Engine::uses(*this, f) || QFileInfo::exists(path(f.path)))
+        if (!Engine::uses(*this, f) || Engine::replaceable(*this, f) || QFileInfo::exists(path(f.path)))
             continue;
         bool found = false;
         if (f.role == FileRef::Firmware && engine.isEmpty())

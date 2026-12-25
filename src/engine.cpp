@@ -58,6 +58,8 @@ QList<Target> targets(const Vm &v, int lowest, int highest)
     return out;
 }
 
+const QString plainVga = "es40-vgabios.bin";              // a copy of lemu's, in the VM's folder
+
 QString firmware(const Vm &v, const QString &path)      // absolute if it is there
 {
     const QString p = v.path(path);
@@ -321,6 +323,8 @@ QByteArray es40Config(const Vm &v, int port)
             video = d.get("romfile");
     if (const QString f = firmware(v, video); !f.isEmpty() && (jensen || clipper))
         sys.part(jensen ? "isa0.1" : "pci0.2", jensen ? "number9_gxe" : "s3").text("rom", f);
+    else if (const QString plain = firmware(v, plainVga); clipper && !video.isEmpty() && !plain.isEmpty())
+        sys.part("pci0.2", "vga").text("rom", plain);      // the S3 stays dark with this BIOS
 
     Node &scsi = clipper ? sys.part("pci0.3", "sym53c810") : jensen ? sys.part("isa0.2", "aha1742")
                : machine == "ruby" ? sys.part("kdm70", "kdm70") : sys.part("scsi0", "tcds");
@@ -693,7 +697,8 @@ QString Engine::about(const Vm &v)
                   "Change discs in its window with Ctrl+F12. Forwarded ports go to the guest at 192.168.0.2.");
     if (v.engine == "es40")
         return tr("Disks, CDs, memory, ROMs and network come from the other pages. es40 has no port forwarding, "
-                  "and its memory is always a power of two.");
+                  "and its memory is always a power of two. Without an S3 BIOS an ES40 gets a plain VGA card, with "
+                  "standard VGA modes only.");
     if (v.engine == "previous")
         return tr("Machine, disks, CDs, memory and network come from the other pages. Previous brings its own ROMs. "
                   "Press F12 in its window to change discs. The guest's telnet is always on port 42323.");
@@ -714,6 +719,12 @@ bool Engine::uses(const Vm &v, const FileRef &f)
     if (f.role == FileRef::Firmware)            // an ES40 makes its own flash; a Jensen boots from it
         return es40Machine(v) == "jensen" || v.options[f.option].name != "drive";
     return media || f.role == FileRef::Floppy;
+}
+
+bool Engine::replaceable(const Vm &v, const FileRef &f)
+{
+    return v.engine == "es40" && es40Machine(v) == "clipper" && f.role == FileRef::Firmware
+        && Props(v.options[f.option].value).type() == "s3-trio64";
 }
 
 bool Engine::readsQcow2(const QString &e) { return e.isEmpty() || e == "es40"; }
@@ -760,6 +771,13 @@ bool Engine::prepare(const Vm &v, const QString &program, Launch *out, QString *
                     "write to them. Choose lemu under Emulator, or remove the option there first.").arg(out->label);
         return false;
     }
+    for (const FileRef &f : v.options.files(v.arch))
+        if (replaceable(v, f) && firmware(v, f.path).isEmpty() && firmware(v, plainVga).isEmpty()
+            && !QFile::copy(out->vgaBios, v.path(plainVga))) {
+            *error = tr("The graphics card needs a BIOS: either a real S3 Trio64 one as %1, or the free one that comes with "
+                        "lemu. For that, add a lemu folder in Settings.").arg(v.path(f.path));
+            return false;
+        }
     const QString file = configFile(v);
     QDir().mkpath(QFileInfo(file).path());
     QByteArray before;

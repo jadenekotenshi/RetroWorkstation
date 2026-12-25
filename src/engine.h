@@ -16,6 +16,7 @@ struct Launch {
     bool qmpSocket = false;               // lemu: Runner adds -qmp
     bool screen = false;                  // lemu: no window, Runner adds -vnc
     int qmpPort = 0;                      // es40
+    QString vgaBios;                      // es40: Emulators::vgaBios(), for want of an S3 one
 };
 
 namespace Engine {
@@ -34,6 +35,7 @@ QString machineName(const Vm &vm);        // for people
 QList<Property> settings(const Vm &vm);
 QString about(const Vm &vm);              // what carries over from lemu's settings and what does not
 bool uses(const Vm &vm, const FileRef &file);         // needs it to start
+bool replaceable(const Vm &vm, const FileRef &file);  // but does without: an ES40's S3 BIOS
 bool readsQcow2(const QString &engine);
 QList<DriveInfo> toConvert(const Vm &vm); // disks in a format it cannot read
 

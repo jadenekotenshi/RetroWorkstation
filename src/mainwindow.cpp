@@ -462,6 +462,7 @@ void MainWindow::startVm()
         return;
     }
     Launch launch;
+    launch.vgaBios = emus.vgaBios();
     launch.screen = v.inApp(Settings::screenInApp());
     if (launch.screen)
         v.display.clear();

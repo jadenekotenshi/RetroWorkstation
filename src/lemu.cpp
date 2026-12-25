@@ -249,6 +249,20 @@ QString Emulators::find(const QString &arch) const
     return tool("qemu-system-" + arch);
 }
 
+QString Emulators::vgaBios() const
+{
+    QStringList where;
+    for (const QString &f : folders)
+        where << places(f);
+    for (const QString &a : arches())
+        where << QFileInfo(find(a)).canonicalPath();
+    for (const QString &w : where)
+        for (const char *d : {"/qemu-data", "/pc-bios", "/../pc-bios", "/../share/qemu"})
+            if (const QFileInfo f(w + QLatin1String(d) + "/vgabios.bin"); f.isFile())
+                return f.absoluteFilePath();
+    return {};
+}
+
 QStringList Emulators::arches() const
 {
     QSet<QString> s;
