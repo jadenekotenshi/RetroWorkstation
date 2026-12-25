@@ -361,8 +361,8 @@
    "vendor": "NeXT",
    "family": "PC compatible",
    "arch": "i386",
-   "summary": "NeXTSTEP 3.1 for Intel on a PC (Pentium, 64 MB, Cirrus GD5434 graphics, PCnet network, Sound Blaster 16)",
-   "notes": "To install, put the NeXTSTEP 3.1 CD in the CD drive and start from its boot floppy in the floppy drive; swap floppies when it asks for its driver disk. The disk and CD are both on the first IDE channel, the only one the standard driver looks at. This release is older than IDE CD drives, so it needs the EIDE driver 3.35 from the NeXTSTEP 3.3 \"Beta Drivers\" floppy; whether it takes that has not been tried. Take the floppy out before the restart. Afterwards, add the drivers by hand in Configure.app, as it does not find the cards by itself: Cirrus Logic for the display, AMD PCnet for the network, and Sound Blaster 16 at port 0x220, IRQ 5, DMA 1 and 5. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "summary": "NeXTSTEP 3.1 for Intel on a PC (Pentium, 64 MB, Cirrus GD5434 graphics, Adaptec SCSI, PCnet network, Sound Blaster 16)",
+   "notes": "To install, put the NeXTSTEP 3.1 CD in the CD drive and start from its boot floppy in the floppy drive; swap floppies when it asks for its driver disk. The disk and CD are on an Adaptec AHA-1540B at IRQ 11. Its BIOS 3.20 for port 330, aha1540b320_330.bin (86Box has it as roms/scsi/adaptec), is needed to start from the disk, and it reaches only the first 1 GB: make the disk 1 GB, or NeXTSTEP installs but does not start. Choose \"Adaptec 154x Series\" when the installer asks, for the CD and again for the hard disk. The edge-irqs and cascade-drop settings are both needed: without them the driver reports \"AHA timeout\". This release has not been tried on it; NeXTSTEP 3.3 works. Take the floppy out before the restart. Afterwards, add the drivers by hand in Configure.app, as it does not find the cards by itself: Cirrus Logic for the display, AMD PCnet for the network, and Sound Blaster 16 at port 0x220, IRQ 5, DMA 1 and 7. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
    "unixzoo": "",
    "engine": "",
    "settings": {},
@@ -401,12 +401,28 @@
      "isa-i8259.cascade-drop=on"
     ],
     [
-     "drive",
-     "file=ns31pc.qcow2,if=ide,index=0,media=disk,format=qcow2"
+     "global",
+     "isa-i8259-pic.edge-irqs=0x800"
+    ],
+    [
+     "device",
+     "aha154x,id=scsi0,romfile=aha1540b320_330.bin"
     ],
     [
      "drive",
-     "if=ide,index=1,media=cdrom,readonly=on"
+     "file=ns31pc.qcow2,if=none,id=hd0,format=qcow2"
+    ],
+    [
+     "device",
+     "scsi-hd,bus=scsi0.0,scsi-id=0,drive=hd0"
+    ],
+    [
+     "drive",
+     "if=none,id=cd0,media=cdrom,readonly=on"
+    ],
+    [
+     "device",
+     "scsi-cd,bus=scsi0.0,scsi-id=6,drive=cd0"
     ],
     [
      "drive",
@@ -418,7 +434,7 @@
     ],
     [
      "device",
-     "sb16"
+     "sb16,dma16=7"
     ]
    ]
   },
@@ -428,8 +444,8 @@
    "vendor": "NeXT",
    "family": "PC compatible",
    "arch": "i386",
-   "summary": "NeXTSTEP 3.2 for Intel on a PC (Pentium, 64 MB, Cirrus GD5434 graphics, PCnet network, Sound Blaster 16)",
-   "notes": "To install, put the NeXTSTEP 3.2 CD in the CD drive and start from its boot and driver floppies in the floppy drive; swap floppies when it asks for its driver disk. The disk and CD are both on the first IDE channel, the only one the standard driver looks at. This release is older than IDE CD drives, so it needs the EIDE driver 3.35 from the NeXTSTEP 3.3 \"Beta Drivers\" floppy; whether it takes that has not been tried. Take the floppy out before the restart. Afterwards, add the drivers by hand in Configure.app, as it does not find the cards by itself: Cirrus Logic for the display, AMD PCnet for the network, and Sound Blaster 16 at port 0x220, IRQ 5, DMA 1 and 5. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "summary": "NeXTSTEP 3.2 for Intel on a PC (Pentium, 64 MB, Cirrus GD5434 graphics, Adaptec SCSI, PCnet network, Sound Blaster 16)",
+   "notes": "To install, put the NeXTSTEP 3.2 CD in the CD drive and start from its boot and driver floppies in the floppy drive; swap floppies when it asks for its driver disk. The disk and CD are on an Adaptec AHA-1540B at IRQ 11. Its BIOS 3.20 for port 330, aha1540b320_330.bin (86Box has it as roms/scsi/adaptec), is needed to start from the disk, and it reaches only the first 1 GB: make the disk 1 GB, or NeXTSTEP installs but does not start. Choose \"Adaptec 154x Series\" when the installer asks, for the CD and again for the hard disk. The edge-irqs and cascade-drop settings are both needed: without them the driver reports \"AHA timeout\". This release has not been tried on it; NeXTSTEP 3.3 works. Take the floppy out before the restart. Afterwards, add the drivers by hand in Configure.app, as it does not find the cards by itself: Cirrus Logic for the display, AMD PCnet for the network, and Sound Blaster 16 at port 0x220, IRQ 5, DMA 1 and 7. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
    "unixzoo": "",
    "engine": "",
    "settings": {},
@@ -468,12 +484,28 @@
      "isa-i8259.cascade-drop=on"
     ],
     [
-     "drive",
-     "file=ns32pc.qcow2,if=ide,index=0,media=disk,format=qcow2"
+     "global",
+     "isa-i8259-pic.edge-irqs=0x800"
+    ],
+    [
+     "device",
+     "aha154x,id=scsi0,romfile=aha1540b320_330.bin"
     ],
     [
      "drive",
-     "if=ide,index=1,media=cdrom,readonly=on"
+     "file=ns32pc.qcow2,if=none,id=hd0,format=qcow2"
+    ],
+    [
+     "device",
+     "scsi-hd,bus=scsi0.0,scsi-id=0,drive=hd0"
+    ],
+    [
+     "drive",
+     "if=none,id=cd0,media=cdrom,readonly=on"
+    ],
+    [
+     "device",
+     "scsi-cd,bus=scsi0.0,scsi-id=6,drive=cd0"
     ],
     [
      "drive",
@@ -485,7 +517,7 @@
     ],
     [
      "device",
-     "sb16"
+     "sb16,dma16=7"
     ]
    ]
   },
@@ -496,7 +528,7 @@
    "family": "PC compatible",
    "arch": "i386",
    "summary": "NeXTSTEP 3.3 for Intel on a PC (Pentium, 128 MB, Cirrus GD5434 graphics, PCnet network, Sound Blaster 16)",
-   "notes": "To install, put the NeXTSTEP 3.3 CD in the CD drive and start from the \"Boot Disk\" floppy in the floppy drive; swap floppies when it asks for its driver disk. The disk and CD are both on the first IDE channel, the only one the standard driver looks at. The installer only offers SCSI adapters for the CD: choose any of them, such as 1. When it asks about the hard disk, put in the \"Beta Drivers\" floppy, type 8, and choose \"EIDE and ATAPI Device Controller (v3.35)\", which runs the CD too. The first start from the hard disk asks for that floppy again, twice. Version 3.31 on the \"Additional Drivers\" floppy hangs at \"Resetting drives\", and so does the Adaptec 154x driver with lemu's card. Take the floppy out before the restart. Afterwards, add the drivers by hand in Configure.app, as it does not find the cards by itself: Cirrus Logic for the display, AMD PCnet for the network, and Sound Blaster 16 at port 0x220, IRQ 5, DMA 1 and 5. NeXTSTEP 3.3 makes partitions of at most 2 GB, so a disk larger than 4 GB is of no use. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "notes": "To install, put the NeXTSTEP 3.3 CD in the CD drive and start from the \"Boot Disk\" floppy in the floppy drive; swap floppies when it asks for its driver disk. The disk and CD are both on the first IDE channel, the only one the standard driver looks at. The installer only offers SCSI adapters for the CD: choose any of them, such as 1. When it asks about the hard disk, put in the \"Beta Drivers\" floppy, type 8, and choose \"EIDE and ATAPI Device Controller (v3.35)\", which runs the CD too. The first start from the hard disk asks for that floppy again, twice. Version 3.31 on the \"Additional Drivers\" floppy hangs at \"Resetting drives\". Take the floppy out before the restart. Afterwards, add the drivers by hand in Configure.app, as it does not find the cards by itself: Cirrus Logic for the display, AMD PCnet for the network, and Sound Blaster 16 at port 0x220, IRQ 5, DMA 1 and 5. NeXTSTEP 3.3 makes partitions of at most 2 GB, so a disk larger than 4 GB is of no use. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
    "unixzoo": "",
    "engine": "",
    "settings": {},
@@ -553,6 +585,89 @@
     [
      "device",
      "sb16"
+    ]
+   ]
+  },
+  {
+   "id": "nextstep/ns33scsi",
+   "name": "NeXTSTEP 3.3 on a PC with Adaptec SCSI",
+   "vendor": "NeXT",
+   "family": "PC compatible",
+   "arch": "i386",
+   "summary": "NeXTSTEP 3.3 for Intel on a PC (Pentium, 128 MB, Cirrus GD5434 graphics, Adaptec SCSI, PCnet network, Sound Blaster 16)",
+   "notes": "To install, put the NeXTSTEP 3.3 CD in the CD drive and start from the \"Boot Disk\" floppy in the floppy drive; swap floppies when it asks for its driver disk. The disk and CD are on an Adaptec AHA-1540B at IRQ 11. Its BIOS 3.20 for port 330, aha1540b320_330.bin (86Box has it as roms/scsi/adaptec), is needed to start from the disk, and it reaches only the first 1 GB: make the disk 1 GB, or NeXTSTEP installs but does not start. Choose \"Adaptec 154x Series\" when the installer asks, for the CD and again for the hard disk. The edge-irqs and cascade-drop settings are both needed: without them the driver reports \"AHA timeout\". Take the floppy out before the restart. Afterwards, add the drivers by hand in Configure.app, as it does not find the cards by itself: Cirrus Logic for the display, AMD PCnet for the network, and Sound Blaster 16 at port 0x220, IRQ 5, DMA 1 and 7. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "pc,usb=off"
+    ],
+    [
+     "cpu",
+     "pentium"
+    ],
+    [
+     "m",
+     "128"
+    ],
+    [
+     "boot",
+     "order=ac,menu=off"
+    ],
+    [
+     "vga",
+     "none"
+    ],
+    [
+     "device",
+     "cirrus-vga-gd5434"
+    ],
+    [
+     "global",
+     "i8042.mouse-throttle=on"
+    ],
+    [
+     "global",
+     "isa-i8259.cascade-drop=on"
+    ],
+    [
+     "global",
+     "isa-i8259-pic.edge-irqs=0x800"
+    ],
+    [
+     "device",
+     "aha154x,id=scsi0,romfile=aha1540b320_330.bin"
+    ],
+    [
+     "drive",
+     "file=ns33scsi.qcow2,if=none,id=hd0,format=qcow2"
+    ],
+    [
+     "device",
+     "scsi-hd,bus=scsi0.0,scsi-id=0,drive=hd0"
+    ],
+    [
+     "drive",
+     "if=none,id=cd0,media=cdrom,readonly=on"
+    ],
+    [
+     "device",
+     "scsi-cd,bus=scsi0.0,scsi-id=6,drive=cd0"
+    ],
+    [
+     "drive",
+     "if=floppy,index=0,id=fd0"
+    ],
+    [
+     "nic",
+     "user,model=pcnet"
+    ],
+    [
+     "device",
+     "sb16,dma16=7"
     ]
    ]
   },

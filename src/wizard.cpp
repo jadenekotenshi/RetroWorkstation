@@ -381,13 +381,17 @@ void FilesPage::initializePage()
             action->addItem(tr("Decide later"), Later);
         if (action->count() == 2 && !Engine::replaceable(w->vm, f))
             action->setCurrentIndex(1);
-        const auto update = [action, path, pick] {
+        // the BIOS of an AHA-1540B reaches 1 GB
+        const bool small = std::any_of(w->vm.options.begin(), w->vm.options.end(),
+                                       [](const Option &o) { return o.name == "device" && Props(o.value).type() == "aha154x"; });
+        const QString gb = small ? "1" : "2";
+        const auto update = [action, path, pick, gb] {
             const int a = action->currentData().toInt();
             path->setVisible(a == Use || a == Create);
             pick->setVisible(a == Use);
             if (a == Create && path->text().toDouble() <= 0)
-                path->setText("2");
-            else if (a == Use && path->text() == "2")
+                path->setText(gb);
+            else if (a == Use && path->text() == gb)
                 path->clear();
         };
         connect(action, &QComboBox::currentIndexChanged, this, update);

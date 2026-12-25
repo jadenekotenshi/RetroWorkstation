@@ -8,7 +8,7 @@ RetroWorkstation sets up the machine, disks, firmware and network for it.
 
 ![Choosing a system](docs/new-vm.png)
 
-- **172 templates**, nearly all made from lemu's own recipes: NeXT, Sun, SGI, HP, IBM, DEC, Apple,
+- **173 templates**, nearly all made from lemu's own recipes: NeXT, Sun, SGI, HP, IBM, DEC, Apple,
   Be, Acorn, Amiga, Atari, MIPS, Siemens Nixdorf and PC systems.
 - **No architecture is special.** Machines, CPUs, cards and their options are read
   from the lemu you have, so options such as `hpux-idle` on an HP B160L show up

@@ -89,7 +89,14 @@ private slots:
         QVERIFY(next.missing().isEmpty());
         make("hppa/hpux1020", "HP-UX 10.20");
         make("sun4m/sol251", "Solaris 2.5.1");
-        QCOMPARE(loadLibrary(Settings::library()).size(), 3);
+        // qcow2 has the disk's size at byte 24, big endian
+        const auto gb = [](const QString &file) {
+            QFile f(file);
+            return f.open(QIODevice::ReadOnly) && f.seek(24) ? f.read(8).toHex().toULongLong(nullptr, 16) >> 30 : 0;
+        };
+        QCOMPARE(gb(next.path("ns33.qcow2")), 2);
+        QCOMPARE(gb(make("nextstep/ns33scsi", "NeXTSTEP on SCSI").path("ns33scsi.qcow2")), 1);
+        QCOMPARE(loadLibrary(Settings::library()).size(), 4);
 
         MainWindow m;
         m.show();
