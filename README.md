@@ -8,7 +8,7 @@ RetroWorkstation sets up the machine, disks, firmware and network for it.
 
 ![Choosing a system](docs/new-vm.png)
 
-- **159 templates**, nearly all made from lemu's own recipes: NeXT, Sun, SGI, HP, IBM, DEC, Apple,
+- **160 templates**, nearly all made from lemu's own recipes: NeXT, Sun, SGI, HP, IBM, DEC, Apple,
   Be, Acorn, Amiga, Atari, MIPS, Siemens Nixdorf and PC systems.
 - **No architecture is special.** Machines, CPUs, cards and their options are read
   from the lemu you have, so options such as `hpux-idle` on an HP B160L show up
@@ -34,9 +34,9 @@ for it, but neither has been tried.
 - The built-in screen is for lemu only. IRIS, es40 and Previous open their own window,
   and so does lemu on Windows.
 - Taking the mouse needs X11 on Linux; Wayland does not let programs move the pointer.
-- In IRIS, IRIX 6.5 on an Indy was tried, and in Previous, NeXTSTEP 3.3. es40's ES40
-  reaches its SRM prompt with the V7.3-1 console and loads a kernel from CD, but no
-  system was installed on it yet. The other machines only had a start and stop with
+- In IRIS, IRIX 6.5 on an Indy was tried, and in Previous, NeXTSTEP 3.3. In es40,
+  NetBSD 10.0 and OpenBSD 7.8 were installed on an ES40 and start from its disk, as text
+  consoles. OpenBSD has no network there. The other machines only had a start and stop with
   empty disks, and es40's DEC 3000 and 7000 not even that.
 - CDs and floppies changed while a VM runs go back at its next start.
 - Two lemu recipes have no template: the AIX PS/2 cluster (two VMs that run
