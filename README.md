@@ -8,7 +8,7 @@ RetroWorkstation sets up the machine, disks, firmware and network for it.
 
 ![Choosing a system](docs/new-vm.png)
 
-- **160 templates**, nearly all made from lemu's own recipes: NeXT, Sun, SGI, HP, IBM, DEC, Apple,
+- **172 templates**, nearly all made from lemu's own recipes: NeXT, Sun, SGI, HP, IBM, DEC, Apple,
   Be, Acorn, Amiga, Atari, MIPS, Siemens Nixdorf and PC systems.
 - **No architecture is special.** Machines, CPUs, cards and their options are read
   from the lemu you have, so options such as `hpux-idle` on an HP B160L show up
@@ -116,7 +116,8 @@ has are under Edit > Emulator, where you can also add any other from its config 
 
 ## Templates
 
-`templates/engines.json` has the machines lemu lacks and is written by hand.
+`templates/engines.json` is written by hand. It has the machines lemu lacks, and systems
+lemu runs but has no recipe for, such as NeXTSTEP and OPENSTEP on PC, SPARC and PA-RISC.
 `templates/lemu.json` is generated. To update it from a newer lemu:
 
     tools/gen_templates.py /path/to/lemu --unixzoo /path/to/unixzoo

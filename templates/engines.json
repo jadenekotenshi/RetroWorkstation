@@ -354,6 +354,754 @@
      "user"
     ]
    ]
+  },
+  {
+   "id": "nextstep/ns31pc",
+   "name": "NeXTSTEP 3.1 on a PC",
+   "vendor": "NeXT",
+   "family": "PC compatible",
+   "arch": "i386",
+   "summary": "NeXTSTEP 3.1 for Intel on a PC (Pentium, 64 MB, Cirrus GD5434 graphics, PCnet network, Sound Blaster 16)",
+   "notes": "To install, put the NeXTSTEP 3.1 CD in the CD drive and start from its boot floppy in the floppy drive; swap floppies when it asks for its driver disk. The disk and CD are both on the first IDE channel, the only one the standard driver looks at. This release is older than IDE CD drives, so it needs the EIDE driver 3.35 from the NeXTSTEP 3.3 \"Beta Drivers\" floppy; whether it takes that has not been tried. Take the floppy out before the restart. Afterwards, Configure.app sets up the Cirrus Logic display, AMD PCnet network and Sound Blaster drivers. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "pc,usb=off"
+    ],
+    [
+     "cpu",
+     "pentium"
+    ],
+    [
+     "m",
+     "64"
+    ],
+    [
+     "boot",
+     "order=ac,menu=off"
+    ],
+    [
+     "vga",
+     "none"
+    ],
+    [
+     "device",
+     "cirrus-vga-gd5434"
+    ],
+    [
+     "global",
+     "i8042.mouse-throttle=on"
+    ],
+    [
+     "global",
+     "isa-i8259.cascade-drop=on"
+    ],
+    [
+     "drive",
+     "file=ns31pc.qcow2,if=ide,index=0,media=disk,format=qcow2"
+    ],
+    [
+     "drive",
+     "if=ide,index=1,media=cdrom,readonly=on"
+    ],
+    [
+     "drive",
+     "if=floppy,index=0,id=fd0"
+    ],
+    [
+     "nic",
+     "user,model=pcnet"
+    ],
+    [
+     "device",
+     "sb16"
+    ]
+   ]
+  },
+  {
+   "id": "nextstep/ns32pc",
+   "name": "NeXTSTEP 3.2 on a PC",
+   "vendor": "NeXT",
+   "family": "PC compatible",
+   "arch": "i386",
+   "summary": "NeXTSTEP 3.2 for Intel on a PC (Pentium, 64 MB, Cirrus GD5434 graphics, PCnet network, Sound Blaster 16)",
+   "notes": "To install, put the NeXTSTEP 3.2 CD in the CD drive and start from its boot and driver floppies in the floppy drive; swap floppies when it asks for its driver disk. The disk and CD are both on the first IDE channel, the only one the standard driver looks at. This release is older than IDE CD drives, so it needs the EIDE driver 3.35 from the NeXTSTEP 3.3 \"Beta Drivers\" floppy; whether it takes that has not been tried. Take the floppy out before the restart. Afterwards, Configure.app sets up the Cirrus Logic display, AMD PCnet network and Sound Blaster drivers. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "pc,usb=off"
+    ],
+    [
+     "cpu",
+     "pentium"
+    ],
+    [
+     "m",
+     "64"
+    ],
+    [
+     "boot",
+     "order=ac,menu=off"
+    ],
+    [
+     "vga",
+     "none"
+    ],
+    [
+     "device",
+     "cirrus-vga-gd5434"
+    ],
+    [
+     "global",
+     "i8042.mouse-throttle=on"
+    ],
+    [
+     "global",
+     "isa-i8259.cascade-drop=on"
+    ],
+    [
+     "drive",
+     "file=ns32pc.qcow2,if=ide,index=0,media=disk,format=qcow2"
+    ],
+    [
+     "drive",
+     "if=ide,index=1,media=cdrom,readonly=on"
+    ],
+    [
+     "drive",
+     "if=floppy,index=0,id=fd0"
+    ],
+    [
+     "nic",
+     "user,model=pcnet"
+    ],
+    [
+     "device",
+     "sb16"
+    ]
+   ]
+  },
+  {
+   "id": "nextstep/ns33pc",
+   "name": "NeXTSTEP 3.3 on a PC",
+   "vendor": "NeXT",
+   "family": "PC compatible",
+   "arch": "i386",
+   "summary": "NeXTSTEP 3.3 for Intel on a PC (Pentium, 128 MB, Cirrus GD5434 graphics, PCnet network, Sound Blaster 16)",
+   "notes": "To install, put the NeXTSTEP 3.3 CD in the CD drive and start from the \"Boot Disk\" floppy in the floppy drive; swap floppies when it asks for its driver disk. The disk and CD are both on the first IDE channel, the only one the standard driver looks at. The installer only offers SCSI adapters for the CD: choose any of them, such as 1. When it asks about the hard disk, put in the \"Beta Drivers\" floppy, type 8, and choose \"EIDE and ATAPI Device Controller (v3.35)\", which runs the CD too. Version 3.31 on the \"Additional Drivers\" floppy hangs at \"Resetting drives\", and so does the Adaptec 154x driver with lemu's card. Take the floppy out before the restart. Afterwards, Configure.app sets up the Cirrus Logic display, AMD PCnet network and Sound Blaster drivers. NeXTSTEP 3.3 makes partitions of at most 2 GB, so a disk larger than 4 GB is of no use. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "pc,usb=off"
+    ],
+    [
+     "cpu",
+     "pentium"
+    ],
+    [
+     "m",
+     "128"
+    ],
+    [
+     "boot",
+     "order=ac,menu=off"
+    ],
+    [
+     "vga",
+     "none"
+    ],
+    [
+     "device",
+     "cirrus-vga-gd5434"
+    ],
+    [
+     "global",
+     "i8042.mouse-throttle=on"
+    ],
+    [
+     "global",
+     "isa-i8259.cascade-drop=on"
+    ],
+    [
+     "drive",
+     "file=ns33pc.qcow2,if=ide,index=0,media=disk,format=qcow2"
+    ],
+    [
+     "drive",
+     "if=ide,index=1,media=cdrom,readonly=on"
+    ],
+    [
+     "drive",
+     "if=floppy,index=0,id=fd0"
+    ],
+    [
+     "nic",
+     "user,model=pcnet"
+    ],
+    [
+     "device",
+     "sb16"
+    ]
+   ]
+  },
+  {
+   "id": "nextstep/os40pc",
+   "name": "OPENSTEP 4.0 on a PC",
+   "vendor": "NeXT",
+   "family": "PC compatible",
+   "arch": "i386",
+   "summary": "OPENSTEP 4.0 for Intel on a PC (Pentium, 128 MB, Cirrus GD5434 graphics, PCnet network, Sound Blaster 16)",
+   "notes": "To install, put the OPENSTEP 4.0 CD in the CD drive and start from its install and driver floppies in the floppy drive; swap floppies when it asks for its driver disk. The disk and CD are both on the first IDE channel, the only one the standard driver looks at. Choose \"EIDE and ATAPI Device Controller\" when the installer asks, for the CD and again for the hard disk (7 shows more drivers). Take the floppy out before the restart. Afterwards, Configure.app sets up the Cirrus Logic display, AMD PCnet network and Sound Blaster drivers. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "pc,usb=off"
+    ],
+    [
+     "cpu",
+     "pentium"
+    ],
+    [
+     "m",
+     "128"
+    ],
+    [
+     "boot",
+     "order=ac,menu=off"
+    ],
+    [
+     "vga",
+     "none"
+    ],
+    [
+     "device",
+     "cirrus-vga-gd5434"
+    ],
+    [
+     "global",
+     "i8042.mouse-throttle=on"
+    ],
+    [
+     "global",
+     "isa-i8259.cascade-drop=on"
+    ],
+    [
+     "drive",
+     "file=os40pc.qcow2,if=ide,index=0,media=disk,format=qcow2"
+    ],
+    [
+     "drive",
+     "if=ide,index=1,media=cdrom,readonly=on"
+    ],
+    [
+     "drive",
+     "if=floppy,index=0,id=fd0"
+    ],
+    [
+     "nic",
+     "user,model=pcnet"
+    ],
+    [
+     "device",
+     "sb16"
+    ]
+   ]
+  },
+  {
+   "id": "nextstep/os41pc",
+   "name": "OPENSTEP 4.1 on a PC",
+   "vendor": "NeXT",
+   "family": "PC compatible",
+   "arch": "i386",
+   "summary": "OPENSTEP 4.1 for Intel on a PC (Pentium, 128 MB, Cirrus GD5434 graphics, PCnet network, Sound Blaster 16)",
+   "notes": "To install, put the OPENSTEP 4.1 CD in the CD drive and start from its install and driver floppies in the floppy drive; swap floppies when it asks for its driver disk. The disk and CD are both on the first IDE channel, the only one the standard driver looks at. Choose \"EIDE and ATAPI Device Controller\" when the installer asks, for the CD and again for the hard disk (7 shows more drivers). Take the floppy out before the restart. Afterwards, Configure.app sets up the Cirrus Logic display, AMD PCnet network and Sound Blaster drivers. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "pc,usb=off"
+    ],
+    [
+     "cpu",
+     "pentium"
+    ],
+    [
+     "m",
+     "128"
+    ],
+    [
+     "boot",
+     "order=ac,menu=off"
+    ],
+    [
+     "vga",
+     "none"
+    ],
+    [
+     "device",
+     "cirrus-vga-gd5434"
+    ],
+    [
+     "global",
+     "i8042.mouse-throttle=on"
+    ],
+    [
+     "global",
+     "isa-i8259.cascade-drop=on"
+    ],
+    [
+     "drive",
+     "file=os41pc.qcow2,if=ide,index=0,media=disk,format=qcow2"
+    ],
+    [
+     "drive",
+     "if=ide,index=1,media=cdrom,readonly=on"
+    ],
+    [
+     "drive",
+     "if=floppy,index=0,id=fd0"
+    ],
+    [
+     "nic",
+     "user,model=pcnet"
+    ],
+    [
+     "device",
+     "sb16"
+    ]
+   ]
+  },
+  {
+   "id": "nextstep/os42pc",
+   "name": "OPENSTEP 4.2 on a PC",
+   "vendor": "NeXT",
+   "family": "PC compatible",
+   "arch": "i386",
+   "summary": "OPENSTEP 4.2 for Intel on a PC (Pentium, 128 MB, Cirrus GD5434 graphics, PCnet network, Sound Blaster 16)",
+   "notes": "To install, put the OPENSTEP 4.2 CD in the CD drive and start from the \"Install Disk\" and \"Driver Disk\" floppies in the floppy drive; swap floppies when it asks for its driver disk. The disk and CD are both on the first IDE channel, the only one the standard driver looks at. Choose \"EIDE and ATAPI Device Controller\" when the installer asks, for the CD and again for the hard disk (7 shows more drivers). Take the floppy out before the restart. Afterwards, Configure.app sets up the Cirrus Logic display, AMD PCnet network and Sound Blaster drivers. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "pc,usb=off"
+    ],
+    [
+     "cpu",
+     "pentium"
+    ],
+    [
+     "m",
+     "128"
+    ],
+    [
+     "boot",
+     "order=ac,menu=off"
+    ],
+    [
+     "vga",
+     "none"
+    ],
+    [
+     "device",
+     "cirrus-vga-gd5434"
+    ],
+    [
+     "global",
+     "i8042.mouse-throttle=on"
+    ],
+    [
+     "global",
+     "isa-i8259.cascade-drop=on"
+    ],
+    [
+     "drive",
+     "file=os42pc.qcow2,if=ide,index=0,media=disk,format=qcow2"
+    ],
+    [
+     "drive",
+     "if=ide,index=1,media=cdrom,readonly=on"
+    ],
+    [
+     "drive",
+     "if=floppy,index=0,id=fd0"
+    ],
+    [
+     "nic",
+     "user,model=pcnet"
+    ],
+    [
+     "device",
+     "sb16"
+    ]
+   ]
+  },
+  {
+   "id": "nextstep/ns33ss20",
+   "name": "NeXTSTEP 3.3 on a SPARCstation 20",
+   "vendor": "NeXT",
+   "family": "SPARCstation (sun4m)",
+   "arch": "sparc",
+   "summary": "NeXTSTEP 3.3 for SPARC on a SPARCstation 20 (512 MB, CG14 graphics, SCSI disk, Lance network)",
+   "notes": "To install, put the NeXTSTEP 3.3 RISC CD in the drive and type 'boot cdrom' at the PROM's ok prompt; Stop-A gets you there. Once installed, 'boot disk' starts it. The PROM reports 448 MB, as the CG14 takes a memory slot. The screen size is the g option, such as 1152x900x24, 1280x1024x24 or 1600x1280x24. The esp irq-latency-us setting is needed: without it the installer hangs at 'Preparing disk'. It makes many small disk operations slow. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "SS-20"
+    ],
+    [
+     "bios",
+     "ss20-obp-2.25.bin"
+    ],
+    [
+     "m",
+     "512"
+    ],
+    [
+     "vga",
+     "cg14"
+    ],
+    [
+     "g",
+     "1600x1280x24"
+    ],
+    [
+     "drive",
+     "file=ns33ss20.qcow2,if=none,id=hd0,format=qcow2"
+    ],
+    [
+     "device",
+     "scsi-hd,scsi-id=0,drive=hd0,vendor=SUN,product=SST31200N,removable=off,dpofua=off"
+    ],
+    [
+     "drive",
+     "if=none,id=cd0,media=cdrom,readonly=on"
+    ],
+    [
+     "device",
+     "scsi-cd,scsi-id=6,drive=cd0"
+    ],
+    [
+     "drive",
+     "file=nvram.bin,if=none,id=nvram,format=raw"
+    ],
+    [
+     "global",
+     "sysbus-m48t08.drive=nvram"
+    ],
+    [
+     "global",
+     "sysbus-esp.irq-latency-us=500"
+    ],
+    [
+     "nic",
+     "user,model=lance"
+    ]
+   ]
+  },
+  {
+   "id": "nextstep/os40ss20",
+   "name": "OPENSTEP 4.0 on a SPARCstation 20",
+   "vendor": "NeXT",
+   "family": "SPARCstation (sun4m)",
+   "arch": "sparc",
+   "summary": "OPENSTEP 4.0 for SPARC on a SPARCstation 20 (512 MB, CG14 graphics, SCSI disk, Lance network)",
+   "notes": "To install, put the OPENSTEP 4.0 CD in the drive and type 'boot cdrom' at the PROM's ok prompt; Stop-A gets you there. Once installed, 'boot disk' starts it. The PROM reports 448 MB, as the CG14 takes a memory slot. The screen size is the g option, such as 1152x900x24, 1280x1024x24 or 1600x1280x24. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "SS-20"
+    ],
+    [
+     "bios",
+     "ss20-obp-2.25.bin"
+    ],
+    [
+     "m",
+     "512"
+    ],
+    [
+     "vga",
+     "cg14"
+    ],
+    [
+     "g",
+     "1600x1280x24"
+    ],
+    [
+     "drive",
+     "file=os40ss20.qcow2,if=none,id=hd0,format=qcow2"
+    ],
+    [
+     "device",
+     "scsi-hd,scsi-id=0,drive=hd0,vendor=SUN,product=SST31200N,removable=off,dpofua=off"
+    ],
+    [
+     "drive",
+     "if=none,id=cd0,media=cdrom,readonly=on"
+    ],
+    [
+     "device",
+     "scsi-cd,scsi-id=6,drive=cd0"
+    ],
+    [
+     "drive",
+     "file=nvram.bin,if=none,id=nvram,format=raw"
+    ],
+    [
+     "global",
+     "sysbus-m48t08.drive=nvram"
+    ],
+    [
+     "nic",
+     "user,model=lance"
+    ]
+   ]
+  },
+  {
+   "id": "nextstep/os41ss20",
+   "name": "OPENSTEP 4.1 on a SPARCstation 20",
+   "vendor": "NeXT",
+   "family": "SPARCstation (sun4m)",
+   "arch": "sparc",
+   "summary": "OPENSTEP 4.1 for SPARC on a SPARCstation 20 (512 MB, CG14 graphics, SCSI disk, Lance network)",
+   "notes": "To install, put the OPENSTEP 4.1 CD in the drive and type 'boot cdrom' at the PROM's ok prompt; Stop-A gets you there. Once installed, 'boot disk' starts it. The PROM reports 448 MB, as the CG14 takes a memory slot. The screen size is the g option, such as 1152x900x24, 1280x1024x24 or 1600x1280x24. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "SS-20"
+    ],
+    [
+     "bios",
+     "ss20-obp-2.25.bin"
+    ],
+    [
+     "m",
+     "512"
+    ],
+    [
+     "vga",
+     "cg14"
+    ],
+    [
+     "g",
+     "1600x1280x24"
+    ],
+    [
+     "drive",
+     "file=os41ss20.qcow2,if=none,id=hd0,format=qcow2"
+    ],
+    [
+     "device",
+     "scsi-hd,scsi-id=0,drive=hd0,vendor=SUN,product=SST31200N,removable=off,dpofua=off"
+    ],
+    [
+     "drive",
+     "if=none,id=cd0,media=cdrom,readonly=on"
+    ],
+    [
+     "device",
+     "scsi-cd,scsi-id=6,drive=cd0"
+    ],
+    [
+     "drive",
+     "file=nvram.bin,if=none,id=nvram,format=raw"
+    ],
+    [
+     "global",
+     "sysbus-m48t08.drive=nvram"
+    ],
+    [
+     "nic",
+     "user,model=lance"
+    ]
+   ]
+  },
+  {
+   "id": "nextstep/os42ss20",
+   "name": "OPENSTEP 4.2 on a SPARCstation 20",
+   "vendor": "NeXT",
+   "family": "SPARCstation (sun4m)",
+   "arch": "sparc",
+   "summary": "OPENSTEP 4.2 for SPARC on a SPARCstation 20 (512 MB, CG14 graphics, SCSI disk, Lance network)",
+   "notes": "To install, put the OPENSTEP 4.2 CD in the drive and type 'boot cdrom' at the PROM's ok prompt; Stop-A gets you there. Once installed, 'boot disk' starts it. The PROM reports 448 MB, as the CG14 takes a memory slot. The screen size is the g option, such as 1152x900x24, 1280x1024x24 or 1600x1280x24. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "SS-20"
+    ],
+    [
+     "bios",
+     "ss20-obp-2.25.bin"
+    ],
+    [
+     "m",
+     "512"
+    ],
+    [
+     "vga",
+     "cg14"
+    ],
+    [
+     "g",
+     "1600x1280x24"
+    ],
+    [
+     "drive",
+     "file=os42ss20.qcow2,if=none,id=hd0,format=qcow2"
+    ],
+    [
+     "device",
+     "scsi-hd,scsi-id=0,drive=hd0,vendor=SUN,product=SST31200N,removable=off,dpofua=off"
+    ],
+    [
+     "drive",
+     "if=none,id=cd0,media=cdrom,readonly=on"
+    ],
+    [
+     "device",
+     "scsi-cd,scsi-id=6,drive=cd0"
+    ],
+    [
+     "drive",
+     "file=nvram.bin,if=none,id=nvram,format=raw"
+    ],
+    [
+     "global",
+     "sysbus-m48t08.drive=nvram"
+    ],
+    [
+     "nic",
+     "user,model=lance"
+    ]
+   ]
+  },
+  {
+   "id": "nextstep/ns33hppa",
+   "name": "NeXTSTEP 3.3 on an HP 9000/715",
+   "vendor": "NeXT",
+   "family": "HP 9000 (PA-RISC)",
+   "arch": "hppa",
+   "summary": "NeXTSTEP 3.3 for PA-RISC on an HP 9000/715 (128 MB, Artist graphics, SCSI disk, LASI network)",
+   "notes": "Needs a lemu with the NeXTSTEP fixes for the 715 (tenox7/lemu pull request 140) and the firmware from tenox7/seabios-hppa pull request 1. Without them it does not start. To install, put the NeXTSTEP 3.3 RISC CD in the drive and set the boot order to d; afterwards set it back to m. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "715"
+    ],
+    [
+     "m",
+     "128"
+    ],
+    [
+     "boot",
+     "m"
+    ],
+    [
+     "boot",
+     "menu=off"
+    ],
+    [
+     "drive",
+     "if=scsi,bus=0,index=6,file=ns33hppa.qcow2,format=qcow2"
+    ],
+    [
+     "drive",
+     "if=scsi,bus=0,index=2,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user,model=lasi_82596"
+    ]
+   ]
+  },
+  {
+   "id": "nextstep/os41color",
+   "name": "OPENSTEP 4.1 on a NeXTstation Color",
+   "vendor": "NeXT",
+   "family": "NeXT (68k)",
+   "arch": "m68k",
+   "summary": "OPENSTEP 4.1 on a NeXTstation Color (68040 at 25 MHz, 32 MB, colour screen, SCSI disk, CD, Ethernet)",
+   "notes": "Needs NeXT's ROM, Rev_2.5_v66.bin. To install, start from the 4.1 boot floppy for NeXT computers, or from the CD: at the ROM monitor type b sd(6,0,0)sdmach rootdev=sd6. If the CD is the only other drive, NeXT's ROM may count it as 1.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "next-station-color"
+    ],
+    [
+     "bios",
+     "Rev_2.5_v66.bin"
+    ],
+    [
+     "drive",
+     "file=nvram.bin,format=raw,if=mtd"
+    ],
+    [
+     "drive",
+     "file=os41.qcow2,if=none,id=hd0,format=qcow2"
+    ],
+    [
+     "device",
+     "scsi-hd,scsi-id=0,drive=hd0"
+    ],
+    [
+     "drive",
+     "if=none,id=cd0,media=cdrom,readonly=on"
+    ],
+    [
+     "device",
+     "scsi-cd,scsi-id=6,drive=cd0"
+    ],
+    [
+     "nic",
+     "user"
+    ]
+   ]
   }
  ]
 }
