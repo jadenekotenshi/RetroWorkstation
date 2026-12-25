@@ -362,7 +362,7 @@
    "family": "PC compatible",
    "arch": "i386",
    "summary": "NeXTSTEP 3.1 for Intel on a PC (Pentium, 64 MB, Cirrus GD5434 graphics, Adaptec SCSI, PCnet network, Sound Blaster 16)",
-   "notes": "To install, put the NeXTSTEP 3.1 CD in the CD drive and start from its boot floppy in the floppy drive; swap floppies when it asks for its driver disk. The disk and CD are on an Adaptec AHA-1540B at IRQ 11. Its BIOS 3.20 for port 330, aha1540b320_330.bin (86Box has it as roms/scsi/adaptec), is needed to start from the disk, and it reaches only the first 1 GB: make the disk 1 GB, or NeXTSTEP installs but does not start. Choose \"Adaptec 154x Series\" when the installer asks, for the CD and again for the hard disk. The edge-irqs and cascade-drop settings are both needed: without them the driver reports \"AHA timeout\". This release has not been tried on it; NeXTSTEP 3.3 works. Take the floppy out before the restart. Afterwards, add the drivers by hand in Configure.app, as it does not find the cards by itself: Cirrus Logic for the display, AMD PCnet for the network, and Sound Blaster 16 at port 0x220, IRQ 5, DMA 1 and 7. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "notes": "To install, put the NeXTSTEP 3.1 CD in the CD drive and start from its boot floppy in the floppy drive; swap floppies when it asks for its driver disk. The disk and CD are on an Adaptec AHA-1540B at IRQ 11. Its BIOS 3.20 for port 330, aha1540b320_330.bin (86Box has it as roms/scsi/adaptec), is needed to start from the disk, and it reaches only the first 1 GB: make the disk 1 GB, or NeXTSTEP installs but does not start. Choose \"Adaptec 154x Series\" when the installer asks, for the CD and again for the hard disk. The edge-irqs and cascade-drop settings are both needed: without them the driver reports \"AHA timeout\". Use the boot floppy of 3.1 itself, which has not been tried: with the 3.3 floppies the installer sets up the disk and then stops at \"Read-only file system\". The 3.1 kernel also needs a lemu whose far jumps save the CPU flags before a task switch; others stop at \"Waiting for RDP connection\". With that fixed, 3.1 starts from the Adaptec disk. The disk needs quirk_mode_page_format_device, or the installer reports \"DISK INITIALIZATION FAILED\". Take the floppy out before the restart. Afterwards, add the drivers by hand in Configure.app, as it does not find the cards by itself: Cirrus Logic GD542X for the display. The 3.1 CD has no driver for the PCnet network card or the Sound Blaster 16. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
    "unixzoo": "",
    "engine": "",
    "settings": {},
@@ -414,7 +414,7 @@
     ],
     [
      "device",
-     "scsi-hd,bus=scsi0.0,scsi-id=0,drive=hd0"
+     "scsi-hd,bus=scsi0.0,scsi-id=0,drive=hd0,quirk_mode_page_format_device=on"
     ],
     [
      "drive",
