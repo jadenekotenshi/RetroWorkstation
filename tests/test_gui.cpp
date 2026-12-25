@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The windows, driven off screen. RW_TEST_SHOTS: a folder for pictures.
 #include "engine.h"
+#include "keymap.h"
+#include "screen.h"
 #include "editor.h"
 #include "importdialog.h"
 #include "import.h"
@@ -8,6 +10,10 @@
 #include "settingsdialog.h"
 #include "ui.h"
 #include "wizard.h"
+#include <QAction>
+#include <QElapsedTimer>
+#include <QLocalSocket>
+#include <QLocalServer>
 #include <QTimer>
 #include <QProcess>
 #include <QMessageBox>
@@ -94,6 +100,187 @@ private slots:
         shot(&s, "settings");
     }
     // RW_TEST_SCRIPTS: a folder of run scripts to try.
+    // A pretend server that sends its data in awkward pieces.
+    void screenProtocol() {
+        const auto hex = [](const char *h) { return QByteArray::fromHex(h); };
+        const QString name = QDir::tempPath() + "/rws-test-" + QString::number(QCoreApplication::applicationPid());
+        QLocalServer server;
+        QVERIFY(server.listen(name));
+        ScreenView v;
+        v.resize(400, 300);
+        v.show();
+        v.open(name);
+        QTRY_VERIFY(server.hasPendingConnections());
+        QLocalSocket *c = server.nextPendingConnection();
+        const auto say = [&](const QByteArray &b) {
+            for (int at = 0, n = 1; at < b.size(); at += n, n = n % 7 + 1) {
+                c->write(b.mid(at, n));
+                c->flush();
+                QCoreApplication::processEvents();
+            }
+        };
+        QByteArray got;
+        const QByteArray awake = hex("ff000000" "0000ff13" "00000000");
+        const auto hear = [&](int n) {
+            QElapsedTimer t;
+            t.start();
+            while (got.size() < n && t.elapsed() < 3000) {
+                QTest::qWait(1);
+                got += c->readAll();
+                got.replace(awake, QByteArray());
+            }
+            const QByteArray b = got.left(n);
+            got.remove(0, n);
+            return b;
+        };
+        say("RFB 003.008\n");
+        QCOMPARE(hear(12), QByteArray("RFB 003.008\n"));
+        say(hex("0101"));
+        QCOMPARE(hear(1), hex("01"));
+        say(hex("00000000"));
+        QCOMPARE(hear(1), hex("01"));
+        say(hex("00040003") + QByteArray(16, 0) + hex("00000002") + "hi");
+        QCOMPARE(hear(20).left(8), hex("0000000020180001"));
+        QCOMPARE(hear(4 + 6 * 4).left(4), hex("02000006"));
+        QCOMPARE(hear(10), hex("03000000000000040003"));
+        QCOMPARE(v.image().size(), QSize(4, 3));
+        // two pixels, then a copy of them, extended keys and a hardware cursor
+        say(hex("00000004" "0001000000020001" "00000000" "0000ff00" "00ff0000"
+                "0002000200020001" "00000001" "00010000"
+                "0000000000000000" "fffffefe"
+                "0001000000020001" "ffffff11" "ffffff00" "00000000" "80"));
+        QCOMPARE(hear(10), hex("03010000000000040003"));
+        QCOMPARE(v.image().pixel(1, 0), 0xffff0000);
+        QCOMPARE(v.image().pixel(2, 0), 0xff00ff00);
+        QCOMPARE(v.image().pixel(2, 2), 0xffff0000);
+        QCOMPARE(v.image().pixel(3, 2), 0xff00ff00);
+        QVERIFY(v.pointerHidden());
+        // clipboard text and a bell in between, then another size
+        say(hex("03000000" "00000003") + "abc" + hex("02") + hex("00000001" "0000000000080006" "ffffff21"));
+        QCOMPARE(hear(10), hex("03000000000000080006"));
+        QCOMPARE(v.image().size(), QSize(8, 6));
+
+        QTest::mouseClick(&v, Qt::LeftButton);  // takes the mouse only
+        QVERIFY(v.captured());
+        v.moveBy(-3, 5);
+        QCOMPARE(hear(6), hex("05007ffc8004"));
+        QTest::mouseClick(&v, Qt::RightButton);
+        QCOMPARE(hear(12), hex("05047fff7fff" "05007fff7fff"));
+        v.key(0x1e, 'a', true);
+        QCOMPARE(hear(12), hex("ff000001" "00000061" "0000001e"));
+        v.key(0x1d, 0, true);
+        v.key(0x38, 0, true);
+        QVERIFY(v.captured());
+        v.key(0x38, 0, false);                  // control and alt: let go
+        QVERIFY(!v.captured());
+        const QByteArray up = hear(5 * 12);     // nothing may stay held
+        for (const char *k : {"0000001e", "0000001d", "00000038"})
+            QVERIFY2(up.contains(hex(k)), k);
+        QCOMPARE(up.count(hex("ff000000")), 3);
+
+        say(hex("00000001" "0001000000080006" "fffffeff"));
+        hear(10);
+        QVERIFY(v.absolute());
+        QTest::mouseMove(&v, QPoint(200, 150));
+        QCOMPARE(hear(6), hex("050000040003"));
+        c->disconnectFromServer();              // it tries again
+        QTRY_VERIFY(server.hasPendingConnections());
+        v.open({});
+        QVERIFY(v.image().isNull());
+    }
+    void screenKeys() {
+        // key positions of this platform, eg A and Return
+        ScreenView v;
+        v.resize(100, 100);
+#ifdef Q_OS_MACOS
+        QCOMPARE(int(macKeys[0]), 0x1e);
+        QCOMPARE(int(macKeys[36]), 0x1c);
+        QCOMPARE(int(macKeys[55]), 0xdb);
+        QCOMPARE(int(macKeys[126]), 0xc8);
+#endif
+        QCOMPARE(int(linuxKeys[30]), 0x1e);
+        QCOMPARE(int(linuxKeys[28]), 0x1c);
+        QCOMPARE(int(linuxKeys[125]), 0xdb);
+        QCOMPARE(int(linuxKeys[103]), 0xc8);
+    }
+    void screenPlace() {
+        Vm v;
+        v.arch = "sparc";
+        v.options = {{"M", "SS-20", true}, {"vga", "cg14", true}};
+        QVERIFY(v.inApp(true) && !v.inApp(false));
+        v.display = "cocoa,show-cursor=off";
+        QVERIFY(v.inApp(true));
+        v.display = "none";
+        QVERIFY(!v.inApp(true));
+        v.screen = "app";
+        QVERIFY(v.inApp(false));
+        v.display.clear();
+        v.screen.clear();
+        v.options[1].value = "radeon";
+        QVERIFY(!v.inApp(true));
+        v.engine = "previous";
+        v.screen = "app";
+        QVERIFY(!v.inApp(true));
+    }
+    // A real PC in lemu, from the window's Start to typing "quit" in its monitor.
+    void screenOfRealVm() {
+        if (Settings::emulators().find("i386").isEmpty())
+            QSKIP("no lemu for i386");
+        const QString before = Settings::library();
+        Settings::setLibrary(tmp.path() + "/screens");
+        Vm pc;
+        pc.dir = Settings::library() + "/pc";
+        pc.name = "PC";
+        pc.arch = "i386";
+        pc.options = {{"M", "pc", true}, {"m", "64", true}, {"nic", "none", true}, {"audio", "none", true}, {"monitor", "vc", true}, {"serial", "none", true}};
+        QVERIFY(pc.save());
+        {
+            MainWindow m;
+            m.show();
+            auto *view = m.findChild<ScreenView *>();
+            const auto action = [&](const QString &text) {
+                for (QAction *a : m.findChildren<QAction *>())
+                    if (a->text() == text)
+                        return a;
+                return static_cast<QAction *>(nullptr);
+            };
+            QVERIFY(!view->isVisible());
+            action("Start")->trigger();
+            const auto lit = [&] {
+                const QImage i = view->image().scaled(64, 48);
+                for (int y = 0; y < i.height(); ++y)
+                    for (int x = 0; x < i.width(); ++x)
+                        if (i.pixel(x, y) & 0xffffff)
+                            return true;
+                return false;
+            };
+            QTRY_VERIFY_WITH_TIMEOUT(view->isVisible() && lit(), 10000);
+            QTRY_VERIFY(action("Pause")->isEnabled());
+            shot(&m, "screen-pc");
+            // closing asks, as it would be left without a window
+            QTimer::singleShot(200, [] {
+                if (auto *b = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+                    b->button(QMessageBox::Cancel)->click();
+            });
+            QVERIFY(!m.close());
+            QVERIFY(m.isVisible());
+            const QString socket = view->socketName();
+            QVERIFY(QFile::exists(socket));
+            view->showConsole(2);
+            QTRY_VERIFY_WITH_TIMEOUT(view->image().size() == QSize(640, 384) && lit(), 1500);
+            shot(&m, "screen-monitor");
+            const QList<std::pair<int, char>> keys{{0x10, 'q'}, {0x16, 'u'}, {0x17, 'i'}, {0x14, 't'}, {0x1c, 0}};
+            for (const auto &[k, c] : keys) {
+                view->key(k, quint32(c), true);
+                view->key(k, 0, false);
+            }
+            QTRY_VERIFY_WITH_TIMEOUT(action("Start")->isEnabled(), 5000);
+            QVERIFY(!view->isVisible());
+            QVERIFY(!QFile::exists(socket));
+            QVERIFY(!QApplication::activeModalWidget());
+        }
+        Settings::setLibrary(before);
+    }
     void engineChoice() {
         const QStringList folders = qEnvironmentVariable("RW_TEST_ENGINES").split(':', Qt::SkipEmptyParts);
         if (folders.isEmpty())

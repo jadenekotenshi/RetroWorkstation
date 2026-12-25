@@ -9,6 +9,9 @@ struct Vm {
     QString family, templateId, unixzoo;
     QString emulator;                     // a binary of its own, else found by arch
     QString display;                      // lemu -display value; empty: lemu's default
+    QString screen;                       // "app", "window" or empty: as in Settings
+    // Whether RetroWorkstation shows the guest (lemu only). usually: the setting.
+    bool inApp(bool usually) const;
     // Bridged networks changed to lemu's private one (NAT). False: there were none.
     bool useNat();
     QString engine;                       // empty: lemu; else see engine.h

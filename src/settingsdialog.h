@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 #include <QDialog>
+class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -18,4 +19,5 @@ private:
     QListWidget *m_folders;
     QTreeWidget *m_found;
     QLabel *m_note;
+    QCheckBox *m_screen;
 };

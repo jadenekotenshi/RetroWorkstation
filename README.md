@@ -17,6 +17,7 @@ RetroWorkstation sets up the machine, disks, firmware and network for it.
   network and so on edit that list, and "All options" shows all of it.
 - **Imports run scripts.** A shell script that starts lemu becomes a VM, with its
   disks left where they are.
+- **The guest's screen is in the app**, with its keyboard and mouse, for VMs in lemu.
 - **VMs outlive the window.** They keep running when RetroWorkstation is closed,
   and it finds them again when it opens.
 
@@ -27,11 +28,12 @@ inspired by [AQEMU](https://github.com/tobimensch/aqemu); it shares no code with
 
 ## Status
 
-Early: version 0.2. Developed on macOS. Linux should build, and Windows has code
+Early: version 0.3. Developed on macOS. Linux should build, and Windows has code
 for it, but neither has been tried.
 
-- The guest opens in the emulator's own window. There is no built-in screen yet.
-- Consoles are a tab in lemu's window, not in RetroWorkstation.
+- The built-in screen is for lemu only. IRIS, es40 and Previous open their own window,
+  and so does lemu on Windows.
+- Taking the mouse needs X11 on Linux; Wayland does not let programs move the pointer.
 - In IRIS, IRIX 6.5 on an Indy was tried, and in Previous, NeXTSTEP 3.3. The other
   machines there and all of es40 only had a start and stop with empty disks, and
   es40's DEC 3000 and 7000 not even that.
@@ -62,6 +64,17 @@ programs are. Applications and PATH are searched as well.
    VM's folder. Existing disks are used where they are, unless you ask for a copy.
 
 Each VM is a folder in `~/RetroWorkstation` with `vm.json`, its files and `lemu.log`.
+
+A running guest has a **Screen** tab. Click in it to use the guest's keyboard and mouse.
+Press and release Control and Option together (Ctrl and Alt elsewhere) to get them back.
+While the guest has them, all shortcuts go to it, Command-Q too. "Console" switches to
+lemu's text consoles, such as serial ports.
+
+To use lemu's own window instead, untick "Show lemu's guests inside RetroWorkstation" in
+Settings, or choose per VM under Edit > General. PC cards that draw the pointer themselves
+(ATI, Radeon, Quadro, VMware, virtio) use lemu's window unless you choose otherwise, as
+their pointer cannot be shown inside. If you quit while a guest is on the Screen tab, it
+keeps running, and its screen is back when you open RetroWorkstation again.
 
 **File > Import run scripts** makes VMs from scripts that start lemu or QEMU. It runs
 each script with a stand-in for lemu that only writes down its options, so import
@@ -123,4 +136,4 @@ folders, and `RW_TEST_ROMS` a folder with the ROMs es40 needs.
 ## License
 
 GPL version 2 or later, see [COPYING](COPYING). The templates and their notes come
-from lemu.
+from lemu, and the key table from keycodemapdb.

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 cmake_minimum_required(VERSION 3.21)
-project(RetroWorkstation VERSION 0.2.0 LANGUAGES CXX)
+project(RetroWorkstation VERSION 0.3.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -25,10 +25,16 @@ add_library(gui STATIC
   src/ui.cpp src/ui.h
   src/mainwindow.cpp src/mainwindow.h
   src/importdialog.cpp src/importdialog.h
+  src/screen.cpp src/screen.h src/keymap.h
   src/wizard.cpp src/wizard.h
   src/editor.cpp src/editor.h
   src/settingsdialog.cpp src/settingsdialog.h)
 target_link_libraries(gui PUBLIC core Qt6::Widgets)
+if(APPLE)
+  enable_language(OBJCXX)
+  target_sources(gui PRIVATE src/screen_mac.mm src/screen_mac.h)
+  target_link_libraries(gui PUBLIC "-framework AppKit" "-framework CoreGraphics")
+endif()
 qt_add_executable(RetroWorkstation src/main.cpp)
 qt_add_resources(RetroWorkstation templates PREFIX / FILES templates/lemu.json templates/engines.json)
 target_link_libraries(RetroWorkstation PRIVATE gui)

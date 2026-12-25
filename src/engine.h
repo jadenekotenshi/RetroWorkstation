@@ -14,6 +14,7 @@ struct Launch {
     QStringList args;
     QMap<QString, QString> environment;
     bool qmpSocket = false;               // lemu: Runner adds -qmp
+    bool screen = false;                  // lemu: no window, Runner adds -vnc
     int qmpPort = 0;                      // es40
 };
 

@@ -24,6 +24,7 @@ public:
     QString dir() const { return m_dir; }
     bool controlled() const { return m_socketName.size() || m_port; }   // speaks QMP
     bool full() const { return m_socketName.size(); }     // lemu: can pause too
+    QString screenSocket() const { return m_state == Stopped ? QString() : m_screen; }  // VNC, if it has no window
     QString logFile() const { return m_dir + "/lemu.log"; }
 
     bool start(const Launch &launch, QString *error);
@@ -56,7 +57,7 @@ private:
     void watch();
     QString logTail() const;
 
-    QString m_dir, m_socketName, m_label = "lemu";
+    QString m_dir, m_socketName, m_screen, m_label = "lemu";
     int m_port = 0;
     State m_state = Stopped;
     qint64 m_pid = 0;

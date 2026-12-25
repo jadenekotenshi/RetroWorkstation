@@ -4,6 +4,7 @@
 #include "ui.h"
 #include "vm.h"
 #include <QApplication>
+#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
@@ -51,6 +52,13 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent)
     m_found->setHeaderLabels({tr("Architecture"), tr("Machines"), tr("Version"), tr("Program")});
     m_found->setRootIsDecorated(false);
     v->addWidget(m_found, 1);
+    m_screen = new QCheckBox(tr("Show lemu's guests inside RetroWorkstation"));
+    m_screen->setToolTip(tr("Each VM can choose for itself, with Edit. Takes effect at the next start."));
+    m_screen->setChecked(Settings::screenInApp());
+#ifdef Q_OS_WIN
+    m_screen->hide();
+#endif
+    v->addWidget(m_screen);
     auto *b = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     v->addWidget(b);
     connect(b, &QDialogButtonBox::accepted, this, &SettingsDialog::accept);
@@ -133,5 +141,6 @@ void SettingsDialog::accept()
     if (!m_library->text().trimmed().isEmpty())
         Settings::setLibrary(QDir(m_library->text().trimmed()).absolutePath());
     Settings::setFolders(folders());
+    Settings::setScreenInApp(m_screen->isChecked());
     QDialog::accept();
 }

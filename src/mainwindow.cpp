@@ -2,6 +2,7 @@
 #include "mainwindow.h"
 #include "editor.h"
 #include "importdialog.h"
+#include "screen.h"
 #include "settingsdialog.h"
 #include "ui.h"
 #include "wizard.h"
@@ -10,6 +11,7 @@
 #endif
 #include <QApplication>
 #include <QClipboard>
+#include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFontDatabase>
@@ -19,6 +21,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScreen>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
@@ -63,6 +66,34 @@ MainWindow::MainWindow()
     }
     m_log->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     m_tabs = new QTabWidget;
+    m_tabs->tabBar()->setFocusPolicy(Qt::TabFocus);
+    m_screenPage = new QWidget;
+    auto *sv = new QVBoxLayout(m_screenPage);
+    sv->setContentsMargins(0, 0, 0, 0);
+    auto *sh = new QHBoxLayout;
+    sh->setContentsMargins(6, 4, 6, 0);
+    m_hint = new QLabel;
+    m_hint->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    sh->addWidget(m_hint, 1);
+    auto *console = new QPushButton(tr("Console"));
+    auto *cm = new QMenu(console);
+    for (int n = 1; n <= 6; ++n)
+        connect(cm->addAction(n == 1 ? tr("1: Screen") : tr("Console %1").arg(n)), &QAction::triggered, this,
+                [this, n] { m_screen->showConsole(n); m_screen->setFocus(); });
+    console->setMenu(cm);
+    console->setToolTip(tr("lemu's text consoles: serial ports and its monitor, as many as the machine has"));
+    sh->addWidget(console);
+    m_full = new QPushButton(tr("Full screen"));
+    m_full->setCheckable(true);
+    sh->addWidget(m_full);
+    sv->addLayout(sh);
+    m_screen = new ScreenView;
+    sv->addWidget(m_screen, 1);
+    connect(m_full, &QPushButton::toggled, this, &MainWindow::setFull);
+    connect(m_screen, &ScreenView::capturedChanged, this, &MainWindow::screenHint);
+    connect(m_screen, &ScreenView::resized, this, &MainWindow::fitScreen);
+    m_tabs->addTab(m_screenPage, tr("Screen"));
+    m_tabs->setTabVisible(0, false);
     m_tabs->addTab(m_overview, tr("Overview"));
     m_tabs->addTab(m_notes, tr("Notes"));
     m_tabs->addTab(m_log, tr("Log"));
@@ -97,7 +128,7 @@ MainWindow::MainWindow()
     split->setSizes({290, 690});
     setCentralWidget(split);
 
-    auto *bar = addToolBar(tr("Tools"));
+    auto *bar = m_bar = addToolBar(tr("Tools"));
     bar->setMovable(false);
     bar->setToolButtonStyle(Qt::ToolButtonTextOnly);
     const auto act = [this](const QString &text, auto slot, const QKeySequence &key = {}) {
@@ -329,6 +360,9 @@ void MainWindow::showCurrent()
     if (!v)
         return;
     m_title->setText(v->name);
+    showScreen();
+    if (m_tabs->currentWidget() == m_screenPage)
+        return;
     if (m_tabs->currentWidget() == m_overview)
         m_overview->setHtml(overview(*v, s));
     else if (m_tabs->currentWidget() == m_notes)
@@ -428,14 +462,96 @@ void MainWindow::startVm()
         return;
     }
     Launch launch;
+    launch.screen = v.inApp(Settings::screenInApp());
+    if (launch.screen)
+        v.display.clear();
     if (!Engine::prepare(v, bin, &launch, &error)) {
         QMessageBox::warning(this, v.name, error);
         return;
     }
     if (l)
         launch.args << l->launchArgs;
+    m_fit = launch.screen;
     if (!runner(v.dir)->start(launch, &error))
         QMessageBox::warning(this, v.name, error);
+    else if (launch.screen)
+        m_tabs->setCurrentWidget(m_screenPage);
+}
+
+// The Screen tab is there while the VM shown has a screen for it.
+void MainWindow::showScreen()
+{
+    const Vm *v = current();
+    const QString socket = v ? runner(v->dir)->screenSocket() : QString();
+    const bool on = !socket.isEmpty(), was = m_tabs->isTabVisible(0);
+    if (!on && m_full->isChecked())
+        m_full->setChecked(false);
+    m_screen->open(socket);
+    screenHint();
+    if (on == was)
+        return;
+    const QSignalBlocker b(m_tabs);             // we are inside showCurrent
+    m_tabs->setTabVisible(0, on);
+    m_tabs->setCurrentIndex(on ? 0 : m_tabs->currentIndex() == 0 ? 1 : m_tabs->currentIndex());
+}
+
+void MainWindow::screenHint()
+{
+#ifdef Q_OS_MACOS
+    const QString keys = tr("Control and Option");
+#else
+    const QString keys = tr("Ctrl and Alt");
+#endif
+    m_hint->setText(m_screen->captured() ? tr("Press %1 together to get keyboard and mouse back").arg(keys)
+                    : m_screen->pointerHidden() ? tr("This card's pointer cannot be shown here. Edit > General has lemu's own window")
+                    : m_screen->absolute() ? tr("Click to type in the guest") : tr("Click to use the guest's keyboard and mouse"));
+}
+
+void MainWindow::fitScreen()
+{
+    if (!m_fit || isMaximized() || isFullScreen() || !m_screen->isVisible())
+        return;
+    m_fit = false;
+    const QSize more = (m_screen->image().size() - m_screen->size()).expandedTo({0, 0});
+    const QRect room = screen()->availableGeometry();
+    const QSize frame = frameGeometry().size() - size();
+    resize((size() + more).boundedTo(room.size() - frame));
+    if (!room.contains(frameGeometry()))        // keep it on the desktop
+        move(qMax(room.left(), qMin(x(), room.right() - frameGeometry().width() + 1)),
+             qMax(room.top(), qMin(y(), room.bottom() - frameGeometry().height() + 1)));
+}
+
+void MainWindow::setFull(bool on)
+{
+    for (QWidget *w : std::initializer_list<QWidget *>{m_list, m_bar, m_title, m_tabs->tabBar(), statusBar()})
+        w->setVisible(!on);
+    m_full->setText(on ? tr("Leave full screen") : tr("Full screen"));
+    m_screen->setEnlarge(on);
+    on ? showFullScreen() : showNormal();
+    if (on)
+        m_screen->setFocus();
+}
+
+void MainWindow::closeEvent(QCloseEvent *e)
+{
+    QStringList on;
+    for (const Vm &v : m_vms)
+        if (!runner(v.dir)->screenSocket().isEmpty())
+            on << v.name;
+    if (!on.isEmpty()) {
+        QMessageBox box(QMessageBox::Question, tr("Quit"), tr("These keep running without a window:\n\n%1").arg(on.join('\n')),
+                        QMessageBox::Cancel, this);
+        box.setInformativeText(tr("Their screens come back when you open RetroWorkstation again. To turn one off, shut it down "
+                                  "from inside first."));
+        auto *yes = box.addButton(tr("Quit"), QMessageBox::AcceptRole);
+        box.setDefaultButton(yes);
+        box.exec();
+        if (box.clickedButton() != yes) {
+            e->ignore();
+            return;
+        }
+    }
+    e->accept();
 }
 
 void MainWindow::powerOff()

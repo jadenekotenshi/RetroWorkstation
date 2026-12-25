@@ -24,6 +24,30 @@ static Props readSettings(const QJsonValue &v)
     return p;
 }
 
+bool Vm::inApp(bool usually) const
+{
+#ifdef Q_OS_WIN
+    return false;                               // no local sockets for VNC there
+#endif
+    if (!engine.isEmpty() || screen == "window")
+        return false;
+    if (screen == "app")
+        return true;
+    // Someone who set up another kind of display wants that.
+    static const QRegularExpression window("^(default|cocoa|sdl|gtk)?(,|$)");
+    if (!usually || !window.match(display).hasMatch())
+        return false;
+    // These cards draw the pointer themselves, and VNC does not say where it is.
+    static const QRegularExpression own("^(ati|radeon|nvidia|quadro|vmware|vmsvga|virtio$|virtio-(vga|gpu)|apple-gfx)");
+    for (const Option &o : options) {
+        if (o.name == "nographic" || o.name == "vnc" || o.name == "display" || o.name == "spice")
+            return false;
+        if ((o.name == "vga" || o.name == "device") && own.match(Props(o.value).type()).hasMatch())
+            return false;
+    }
+    return true;
+}
+
 bool Vm::useNat()
 {
     bool any = false;
@@ -60,6 +84,7 @@ bool Vm::load(const QString &d, QString *error)
     unixzoo = o["unixzoo"].toString();
     emulator = o["emulator"].toString();
     display = o["display"].toString();
+    screen = o["screen"].toString();
     engine = o["engine"].toString();
     engineProgram = o["engineProgram"].toString();
     settings = readSettings(o["settings"]);
@@ -79,6 +104,8 @@ bool Vm::save(QString *error) const
                         {"notes", notes}, {"family", family}, {"template", templateId},
                         {"unixzoo", unixzoo}, {"emulator", emulator}, {"display", display},
                         {"options", options.toJson()}, {"cd", cd.toJson()}};
+    if (!screen.isEmpty())
+        o["screen"] = screen;
     if (!engine.isEmpty())
         o["engine"] = engine;
     if (!engineProgram.isEmpty())

@@ -192,7 +192,16 @@ QWidget *Editor::generalPage()
     f->addRow(tr("Screen size:"), m_screen);
     f->addRow(tr("Boot order:"), m_boot);
     f->addRow(tr("Clock:"), m_clock);
-    f->addRow(tr("Show the screen with:"), m_display);
+    m_place = new QComboBox;
+    m_place->addItem(tr("As in Settings"), "");
+    m_place->addItem(tr("Inside RetroWorkstation"), "app");
+    m_place->addItem(tr("In lemu's own window"), "window");
+    m_place->setCurrentIndex(qMax(0, m_place->findData(vm.screen)));
+    m_place->setToolTip(tr("PC graphics cards such as Radeon, Quadro and VMware use lemu's window unless you choose otherwise: "
+                           "RetroWorkstation cannot show their pointer."));
+    f->addRow(tr("Show the screen:"), m_place);
+    f->addRow(tr("lemu's window:"), m_display);
+    connect(m_place, &QComboBox::activated, this, [this] { vm.screen = m_place->currentData().toString(); });
 
     const auto option = [this](QLineEdit *e, const char *name) {
         connect(e, &QLineEdit::textEdited, this, [this, name](const QString &t) { vm.options.setValue(name, t.trimmed()); });
@@ -514,7 +523,7 @@ void Editor::fillEngine()
         const bool lemus = t == tr("Machine options") || t == tr("Devices") || t == tr("All options");
         m_list->item(i)->setFlags(other && lemus ? Qt::NoItemFlags : Qt::ItemIsSelectable | Qt::ItemIsEnabled);
     }
-    for (QWidget *x : std::initializer_list<QWidget *>{m_machine, m_cpu, m_vga, m_display, m_screen, m_boot, m_clock, m_emulator})
+    for (QWidget *x : std::initializer_list<QWidget *>{m_machine, m_cpu, m_vga, m_display, m_place, m_screen, m_boot, m_clock, m_emulator})
         x->setEnabled(!other || (x == m_machine && vm.engine == "previous"));
 }
 

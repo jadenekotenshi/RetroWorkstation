@@ -90,6 +90,7 @@ bool Runner::start(const Launch &launch, QString *error)
     }
     QStringList args = launch.args;
     m_socketName.clear();
+    m_screen.clear();
     m_port = launch.qmpPort;
     m_label = launch.label;
     if (launch.qmpSocket) {
@@ -101,6 +102,10 @@ bool Runner::start(const Launch &launch, QString *error)
 #else
         m_socketName = QDir::tempPath() + '/' + id;
         args << "-qmp" << "unix:" + m_socketName + ",server=on,wait=off";
+        if (launch.screen) {
+            m_screen = m_socketName + ".vnc";
+            args << "-vnc" << "unix:" + m_screen + ",lock-key-sync=off";
+        }
 #endif
     }
     QFile::remove(logFile());
@@ -119,7 +124,7 @@ bool Runner::start(const Launch &launch, QString *error)
         *error = tr("Cannot start %1: %2").arg(launch.program, p.errorString());
         return false;
     }
-    QJsonObject o{{"pid", m_pid}, {"socket", m_socketName}, {"port", m_port}, {"label", m_label}};
+    QJsonObject o{{"pid", m_pid}, {"socket", m_socketName}, {"port", m_port}, {"label", m_label}, {"screen", m_screen}};
     if (m_socketName.isEmpty())
         o["started"] = startedAt(m_pid);
     QFile run(m_dir + "/run.json");
@@ -141,6 +146,7 @@ bool Runner::attach()
     const QJsonObject o = QJsonDocument::fromJson(run.readAll()).object();
     m_pid = o["pid"].toInteger();
     m_socketName = o["socket"].toString();
+    m_screen = o["screen"].toString();
     m_port = o["port"].toInt();
     m_label = o["label"].toString("lemu");
     // The process number may have been given to another program since; the
@@ -204,6 +210,8 @@ void Runner::ended()
 #ifndef Q_OS_WIN
     if (!m_socketName.isEmpty())
         QFile::remove(m_socketName);
+    if (!m_screen.isEmpty())
+        QFile::remove(m_screen);
 #endif
     // Only lemu says goodbye; the others may simply have had their window closed.
     const bool early = m_state == Starting || (m_socketName.isEmpty() && m_since.elapsed() < 5000);
