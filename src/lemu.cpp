@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "lemu.h"
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QSet>
+#include <QStandardPaths>
+#include <QSysInfo>
+#include <memory>
+
+#ifdef Q_OS_WIN
+static const QString exe = ".exe";
+#else
+static const QString exe;
+#endif
+
+QList<QJsonObject> askQmp(const QString &binary, const QList<QJsonObject> &commands, QString *error)
+{
+    QProcess p;
+    p.start(binary, {"-M", "none", "-display", "none", "-monitor", "none", "-serial", "none", "-qmp", "stdio"});
+    QList<QJsonObject> all = commands;
+    all.prepend({{"execute", "qmp_capabilities"}});
+    all.append({{"execute", "quit"}});
+    QByteArray in;
+    for (int i = 0; i < all.size(); ++i) {
+        all[i]["id"] = i;
+        in += QJsonDocument(all[i]).toJson(QJsonDocument::Compact) + '\n';
+    }
+    QList<QJsonObject> out(commands.size());
+    // stdin stays open: lemu may stop reading once it sees the end
+    if (!p.waitForStarted(5000) || p.write(in) < 0 || !p.waitForFinished(15000)) {
+        if (error)
+            *error = p.errorString();
+        p.kill();
+        p.waitForFinished(1000);
+        return out;
+    }
+    for (const QByteArray &line : p.readAllStandardOutput().split('\n')) {
+        const QJsonObject o = QJsonDocument::fromJson(line).object();
+        const int id = o["id"].toInt(-1) - 1;
+        if (o.contains("id") && id >= 0 && id < out.size())
+            out[id] = o;
+    }
+    if (error && p.exitCode() != 0)
+        *error = QString::fromLocal8Bit(p.readAllStandardError()).trimmed();
+    return out;
+}
+
+static QList<Property> properties(const QJsonObject &answer)
+{
+    QList<Property> out;
+    for (const QJsonValue &v : answer["return"].toArray()) {
+        const QJsonObject o = v.toObject();
+        const QString type = o["type"].toString();
+        if (type.startsWith("link<") || type.startsWith("child<") || o["name"] == "type")
+            continue;
+        const QJsonValue d = o["default-value"];
+        QString def = d.isString() ? d.toString() : d.isBool() ? (d.toBool() ? "on" : "off")
+                    : d.isDouble() ? QString::number(d.toInteger()) : QString();
+        if (def == "4294967295")                // -1: chosen by lemu
+            def.clear();
+        out << Property{o["name"].toString(), type, o["description"].toString(), def};
+    }
+    std::sort(out.begin(), out.end(), [](const Property &a, const Property &b) { return a.name < b.name; });
+    return out;
+}
+
+QSharedPointer<Lemu> Lemu::probe(const QString &binary, QString *error)
+{
+    static QHash<QString, QSharedPointer<Lemu>> known;
+    const QFileInfo fi(binary);
+    if (binary.isEmpty() || !fi.isExecutable()) {
+        if (error)
+            *error = QCoreApplication::translate("Lemu", "%1 is not a program").arg(binary);
+        return {};
+    }
+    const QString key = fi.canonicalFilePath() + '@' + QString::number(fi.lastModified().toMSecsSinceEpoch());
+    if (known.contains(key))
+        return known[key];
+
+    // The help lists are separate runs; all at once this takes about 0.2 s.
+    const QList<QStringList> questions{{"-version"}, {"-help"}, {"-M", "help"}, {"-M", "none", "-device", "help"},
+                                       {"-display", "help"}, {"-L", "help"}, {"-vga", "help"}};
+    std::vector<std::unique_ptr<QProcess>> runs;
+    for (const QStringList &q : questions) {
+        runs.push_back(std::make_unique<QProcess>());
+        runs.back()->start(binary, q);
+    }
+    QStringList text;
+    for (auto &r : runs) {
+        if (!r->waitForFinished(15000)) {
+            r->kill();
+            r->waitForFinished(1000);
+        }
+        text << QString::fromUtf8(r->readAllStandardOutput());
+    }
+    auto l = QSharedPointer<Lemu>::create();
+    l->binary = binary;
+    l->version = text[0].section('\n', 0, 0).remove("QEMU emulator version ").trimmed();
+    l->isLemu = text[1].contains("\n-mcp ");
+
+    QHash<QString, QString> described;
+    static const QRegularExpression twoColumns("^(\\S+)\\s{2,}(.*)$|^(\\S+) (.*)$");
+    for (const QString &line : text[2].split('\n').mid(1)) {
+        const auto m = twoColumns.match(line);
+        if (m.hasMatch())
+            described[m.captured(1) + m.captured(3)] = (m.captured(2) + m.captured(4)).trimmed();
+    }
+    QString category;
+    static const QRegularExpression field("(name|bus|desc) \"([^\"]*)\"|bus ([^,]+)");
+    for (const QString &line : text[3].split('\n')) {
+        if (line.endsWith(" devices:"))
+            category = line.chopped(9);
+        else if (line.startsWith("name ")) {
+            Device d;
+            d.category = category;
+            for (auto it = field.globalMatch(line); it.hasNext();) {
+                const auto m = it.next();
+                if (m.captured(1) == "name") d.name = m.captured(2);
+                else if (m.captured(1) == "desc") d.description = m.captured(2);
+                else if (d.bus.isEmpty()) d.bus = m.captured(2) + m.captured(3);
+            }
+            l->devices << d;
+        }
+    }
+    for (const QString &line : text[4].split('\n'))
+        if (!line.isEmpty() && !line.contains(' '))
+            l->displays << line.trimmed();
+    l->dataDirs = text[5].split('\n', Qt::SkipEmptyParts);
+    // a binary copied out of its build finds no firmware by itself
+    for (const char *d : {"qemu-data", "pc-bios"}) {
+        const QString p = fi.absolutePath() + '/' + QLatin1String(d);
+        if (QFileInfo(p).isDir()) {
+            l->launchArgs << "-L" << p;
+            l->dataDirs << p;
+        }
+    }
+    for (const QString &line : text[6].split('\n', Qt::SkipEmptyParts))
+        l->vgas << line.section(' ', 0, 0);
+
+    QString e;
+    const auto r = askQmp(binary, {{{"execute", "query-machines"}},
+                                   {{"execute", "qom-list-types"}, {"arguments", QJsonObject{{"implements", "cpu"}}}}}, &e);
+    for (const QJsonValue &v : r[0]["return"].toArray()) {
+        const QJsonObject o = v.toObject();
+        Machine m{o["name"].toString(), o["alias"].toString(), described.value(o["name"].toString()),
+                  o["cpu-max"].toInt(1), o["is-default"].toBool()};
+        if (m.name != "none")
+            l->machines << m;
+    }
+    if (l->machines.isEmpty()) {
+        if (error)
+            *error = e.isEmpty() ? QCoreApplication::translate("Lemu", "%1 lists no machines").arg(binary) : e;
+        return {};
+    }
+    std::sort(l->machines.begin(), l->machines.end(),
+              [](const Machine &a, const Machine &b) { return a.name.compare(b.name, Qt::CaseInsensitive) < 0; });
+    static const QRegularExpression cpuSuffix("-[a-z0-9_]+-cpu$");
+    for (const QJsonValue &v : r[1]["return"].toArray()) {
+        const QString n = v.toObject()["name"].toString();
+        if (n.contains(cpuSuffix))
+            l->cpus << QString(n).remove(cpuSuffix);
+    }
+    l->cpus.removeDuplicates();
+    l->cpus.sort(Qt::CaseInsensitive);
+    known[key] = l;
+    return l;
+}
+
+const Machine *Lemu::machine(const QString &name) const
+{
+    for (const Machine &m : machines)
+        if (m.name == name || (!m.alias.isEmpty() && m.alias == name))
+            return &m;
+    return nullptr;
+}
+
+QList<Property> Lemu::machineProperties(const QString &name)
+{
+    const Machine *m = machine(name);
+    if (!m)
+        return {};
+    const QString key = m->name + "-machine";
+    if (!cache.contains(key)) {
+        const auto ask = [](const QString &t) {
+            return QJsonObject{{"execute", "qom-list-properties"}, {"arguments", QJsonObject{{"typename", t}}}};
+        };
+        const auto r = askQmp(binary, {ask(key), ask("none-machine")});
+        QSet<QString> common;
+        for (const Property &p : properties(r[1]))
+            common << p.name;
+        QList<Property> own;
+        for (const Property &p : properties(r[0]))
+            if (!common.contains(p.name) || p.name == "graphics")
+                own << p;
+        cache[key] = own;
+    }
+    return cache[key];
+}
+
+QList<Property> Lemu::deviceProperties(const QString &device)
+{
+    if (!cache.contains(device))
+        cache[device] = properties(askQmp(binary, {{{"execute", "device-list-properties"},
+                                                    {"arguments", QJsonObject{{"typename", device}}}}})[0]);
+    return cache[device];
+}
+
+static QString platformFolder()                 // as the lemu kits name it
+{
+#if defined(Q_OS_MACOS)
+    const QString os = "macos";
+#elif defined(Q_OS_WIN)
+    const QString os = "windows";
+#else
+    const QString os = "linux";
+#endif
+    const QString cpu = QSysInfo::currentCpuArchitecture();
+    return os + '-' + (os == "linux" && cpu == "arm64" ? "aarch64" : cpu);
+}
+
+static QStringList places(const QString &folder)
+{
+    return {folder, folder + "/build", folder + "/bin/" + platformFolder(), folder + "/bin"};
+}
+
+QString Emulators::tool(const QString &name, const QString &nextTo) const
+{
+    if (!nextTo.isEmpty()) {
+        const QFileInfo f(QFileInfo(nextTo).absolutePath() + '/' + name + exe);
+        if (f.isExecutable())
+            return f.filePath();
+    }
+    for (const QString &folder : folders)
+        for (const QString &p : places(folder)) {
+            const QFileInfo f(p + '/' + name + exe);
+            if (f.isFile() && f.isExecutable())
+                return f.absoluteFilePath();
+        }
+    return QStandardPaths::findExecutable(name);
+}
+
+QString Emulators::find(const QString &arch) const
+{
+    return tool("qemu-system-" + arch);
+}
+
+QStringList Emulators::arches() const
+{
+    QSet<QString> s;
+    QStringList where = QString::fromLocal8Bit(qgetenv("PATH")).split(QDir::listSeparator(), Qt::SkipEmptyParts);
+    for (const QString &f : folders)
+        where << places(f);
+    static const QRegularExpression re("^qemu-system-([a-z0-9_]+)(\\.exe)?$");
+    for (const QString &w : where)
+        for (const QString &n : QDir(w).entryList({"qemu-system-*"}, QDir::Files | QDir::Executable))
+            if (const auto m = re.match(n); m.hasMatch())
+                s << m.captured(1);
+    QStringList l(s.begin(), s.end());
+    l.sort();
+    return l;
+}

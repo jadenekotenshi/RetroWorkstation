@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+cmake_minimum_required(VERSION 3.21)
+project(RetroWorkstation VERSION 0.1.0 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Widgets Network Test)
+qt_standard_project_setup()
+add_compile_definitions(QT_NO_CAST_FROM_BYTEARRAY RW_VERSION="${PROJECT_VERSION}")
+
+add_library(core STATIC
+  src/options.cpp src/options.h
+  src/vm.cpp src/vm.h
+  src/lemu.cpp src/lemu.h
+  src/runner.cpp src/runner.h)
+target_include_directories(core PUBLIC src)
+target_link_libraries(core PUBLIC Qt6::Core Qt6::Network)
+target_compile_options(core PUBLIC $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra>)
+
+add_library(gui STATIC
+  src/ui.cpp src/ui.h
+  src/mainwindow.cpp src/mainwindow.h
+  src/wizard.cpp src/wizard.h
+  src/editor.cpp src/editor.h
+  src/settingsdialog.cpp src/settingsdialog.h)
+target_link_libraries(gui PUBLIC core Qt6::Widgets)
+qt_add_executable(RetroWorkstation src/main.cpp)
+qt_add_resources(RetroWorkstation templates PREFIX / FILES templates/lemu.json)
+target_link_libraries(RetroWorkstation PRIVATE gui)
+set_target_properties(RetroWorkstation PROPERTIES
+  WIN32_EXECUTABLE ON MACOSX_BUNDLE ON
+  MACOSX_BUNDLE_BUNDLE_NAME RetroWorkstation
+  MACOSX_BUNDLE_GUI_IDENTIFIER io.github.jadenekotenshi.RetroWorkstation
+  MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
+install(TARGETS RetroWorkstation BUNDLE DESTINATION . RUNTIME DESTINATION bin)
+
+enable_testing()
+qt_add_executable(test_core tests/test_core.cpp)
+qt_add_resources(test_core templates PREFIX / FILES templates/lemu.json)
+target_link_libraries(test_core PRIVATE core Qt6::Test)
+add_test(NAME core COMMAND test_core)
+# Uses real lemu binaries: set RW_TEST_LEMU to one or more folders.
+qt_add_executable(test_lemu tests/test_lemu.cpp)
+qt_add_resources(test_lemu templates PREFIX / FILES templates/lemu.json)
+target_link_libraries(test_lemu PRIVATE core Qt6::Test)
+add_test(NAME lemu COMMAND test_lemu)
+qt_add_executable(test_gui tests/test_gui.cpp)
+qt_add_resources(test_gui templates PREFIX / FILES templates/lemu.json)
+target_link_libraries(test_gui PRIVATE gui Qt6::Test)
+add_test(NAME gui COMMAND test_gui)
+set_tests_properties(core lemu gui PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)

@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "ui.h"
+#include "vm.h"
+#include <QApplication>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QEventLoop>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPainter>
+#include <QProcess>
+#include <QProgressDialog>
+#include <QPushButton>
+#include <QSettings>
+#include <QThread>
+
+QString Settings::library()
+{
+    return QSettings().value("library", QDir::homePath() + "/RetroWorkstation").toString();
+}
+void Settings::setLibrary(const QString &path) { QSettings().setValue("library", path); }
+Emulators Settings::emulators() { return Emulators(QSettings().value("lemuFolders").toStringList()); }
+void Settings::setFolders(const QStringList &f) { QSettings().setValue("lemuFolders", f); }
+
+QIcon archIcon(const QString &arch)
+{
+    struct Badge { const char *text; QRgb colour; };
+    static const QHash<QString, Badge> badges{
+        {"m68k", {"68k", 0x4a4a52}}, {"sparc", {"SPARC", 0x5b3f8c}}, {"sparc64", {"SPARC\n64", 0x45307a}},
+        {"hppa", {"PA", 0x1f6f8b}}, {"alpha", {"AXP", 0x8c2f39}}, {"mips", {"MIPS", 0x2f6b4f}},
+        {"mips64", {"MIPS", 0x2f6b4f}}, {"mips64el", {"MIPS", 0x2f6b4f}}, {"mipsel", {"MIPS", 0x2f6b4f}},
+        {"ppc", {"PPC", 0x2b5797}}, {"ppc64", {"PPC\n64", 0x1f4378}}, {"i386", {"x86", 0x7a5c1e}},
+        {"x86_64", {"x86\n64", 0x664c15}}, {"ia64", {"IA64", 0x0b6e6e}}, {"arm", {"ARM", 0x3d6b1f}}};
+    const Badge b = badges.value(arch, {"?", 0x666666});
+    QIcon icon;
+    for (int px : {32, 64, 128}) {
+        QPixmap pm(px, px);
+        pm.fill(Qt::transparent);
+        QPainter p(&pm);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setBrush(QColor(b.colour));
+        p.setPen(Qt::NoPen);
+        p.drawRoundedRect(QRectF(1, 1, px - 2, px - 2), px * 0.16, px * 0.16);
+        const QString text = b.text;
+        const QStringList lines = text.split('\n');
+        qsizetype widest = 0;
+        for (const QString &l : lines)
+            widest = qMax(widest, l.size());
+        QFont f = QApplication::font();
+        f.setBold(true);
+        f.setPixelSize(int(px * (widest <= 3 ? 0.36 : widest == 4 ? 0.30 : 0.245)));
+        p.setFont(f);
+        p.setPen(Qt::white);
+        p.drawText(QRect(0, 0, px, px), Qt::AlignCenter, text);
+        p.end();
+        icon.addPixmap(pm);
+    }
+    return icon;
+}
+
+QString fileFilter(FileRef::Role role)
+{
+    const QString all = QObject::tr("All files (*)");
+    switch (role) {
+    case FileRef::Disk:
+        return QObject::tr("Disk images (*.qcow2 *.img *.raw *.disk *.dsk *.hda *.vmdk *.vhd *.vhdx *.aif)") + ";;" + all;
+    case FileRef::Cdrom:
+        return QObject::tr("CD images (*.iso *.cdr *.img *.toast *.aif)") + ";;" + all;
+    case FileRef::Floppy:
+        return QObject::tr("Floppy images (*.img *.ima *.dsk *.flp *.vfd *.image *.aif)") + ";;" + all;
+    default:
+        return all;
+    }
+}
+
+QString pickFile(QWidget *parent, FileRef::Role role, const QString &start)
+{
+    QSettings s;
+    const QString key = "lastFolder/" + QString::number(role);
+    const QString from = start.isEmpty() ? s.value(key, QDir::homePath()).toString() : start;
+    const QString title = QObject::tr("Choose: %1").arg(roleName(role));
+    const QString f = role == FileRef::Folder ? QFileDialog::getExistingDirectory(parent, title, from)
+                                              : QFileDialog::getOpenFileName(parent, title, from, fileFilter(role));
+    if (!f.isEmpty())
+        s.setValue(key, QFileInfo(f).absolutePath());
+    return f;
+}
+
+bool runBusy(QWidget *parent, const QString &text, const std::function<QString()> &work)
+{
+    QProgressDialog box(text, QString(), 0, 0, parent);
+    box.setWindowModality(Qt::WindowModal);
+    box.setMinimumDuration(400);
+    QString error;
+    QEventLoop loop;
+    QThread *t = QThread::create([&] { error = work(); });
+    QObject::connect(t, &QThread::finished, &loop, &QEventLoop::quit);
+    t->start();
+    loop.exec();
+    t->wait();
+    delete t;
+    box.reset();
+    if (!error.isEmpty())
+        QMessageBox::warning(parent, QObject::tr("RetroWorkstation"), error);
+    return error.isEmpty();
+}
+
+QString createImage(const QString &qemuImg, const QString &path, const QString &format, double gigabytes)
+{
+    if (qemuImg.isEmpty())
+        return QObject::tr("Cannot make a disk: qemu-img was not found. Add its folder in Settings.");
+    if (QFileInfo::exists(path))
+        return QObject::tr("%1 is already there.").arg(path);
+    QDir().mkpath(QFileInfo(path).path());
+    QProcess p;
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    p.start(qemuImg, {"create", "-q", "-f", format, path, QString::number(qint64(gigabytes * 1024)) + "M"});
+    if (!p.waitForFinished(60000))
+        return p.errorString();
+    return p.exitCode() == 0 ? QString() : QString::fromLocal8Bit(p.readAll()).trimmed();
+}
+
+void fillMachines(QComboBox *box, const Lemu *lemu, const QString &current)
+{
+    const QSignalBlocker block(box);
+    box->clear();
+    if (lemu)
+        for (const Machine &m : lemu->machines) {
+            const QString n = m.alias.isEmpty() ? m.name : m.alias;
+            box->addItem(m.description.isEmpty() ? n : n + " - " + m.description, n);
+            if (m.name == current || n == current)
+                box->setCurrentIndex(box->count() - 1);
+        }
+    const Machine *m = lemu ? lemu->machine(current) : nullptr;
+    if (!m && !current.isEmpty()) {
+        box->insertItem(0, current, current);
+        box->setCurrentIndex(0);
+    } else if (m && !m->alias.isEmpty() && m->name == current)
+        box->setItemData(box->currentIndex(), current);     // keep a fixed version as it is
+}
+
+QString machineIn(const QComboBox *box) { return box->currentData().toString(); }
+
+NewDiskDialog::NewDiskDialog(const QString &name, QWidget *parent) : QDialog(parent)
+{
+    setWindowTitle(tr("New disk"));
+    auto *form = new QFormLayout(this);
+    m_name = new QLineEdit(name);
+    m_size = new QComboBox;
+    m_size->setEditable(true);
+    m_size->addItems({"0.5", "1", "2", "4", "9", "18", "36"});
+    m_size->setCurrentText("2");
+    m_format = new QComboBox;
+    m_format->addItem(tr("qcow2 (grows as it fills, snapshots)"), "qcow2");
+    m_format->addItem(tr("raw (plain image, any tool can read it)"), "raw");
+    form->addRow(tr("File name:"), m_name);
+    form->addRow(tr("Size in GB:"), m_size);
+    form->addRow(tr("Format:"), m_format);
+    auto *hint = new QLabel(tr("Many old systems cannot use more than 2 GB on one disk or partition."));
+    hint->setWordWrap(true);
+    form->addRow(hint);
+    auto *b = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    connect(b, &QDialogButtonBox::accepted, this, [this] {
+        if (gigabytes() > 0 && !fileName().isEmpty())
+            accept();
+    });
+    connect(b, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    form->addRow(b);
+}
+
+QString NewDiskDialog::fileName() const { return m_name->text().trimmed(); }
+QString NewDiskDialog::format() const { return m_format->currentData().toString(); }
+double NewDiskDialog::gigabytes() const { return m_size->currentText().replace(',', '.').toDouble(); }
+
+PropertyTable::PropertyTable(QWidget *parent) : QTableWidget(0, 3, parent)
+{
+    setHorizontalHeaderLabels({tr("Option"), tr("Value"), tr("What it does")});
+    horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    horizontalHeader()->resizeSection(1, 170);
+    horizontalHeader()->setStretchLastSection(true);
+    verticalHeader()->hide();
+    setEditTriggers(NoEditTriggers);
+    setSelectionMode(NoSelection);
+    setAlternatingRowColors(true);
+}
+
+void PropertyTable::show(const QList<Property> &known, const Props &now)
+{
+    setRowCount(0);
+    QList<Property> rows = known;
+    for (const Props::Item &i : now.items) {
+        const auto same = [&](const Property &p) { return p.name == i.key; };
+        if (!i.bare && std::none_of(known.begin(), known.end(), same))
+            rows.prepend(Property{i.key, "str", tr("Set in this VM"), {}});
+    }
+    for (const Property &p : rows) {
+        const int r = rowCount();
+        insertRow(r);
+        auto *name = new QTableWidgetItem(p.name);
+        if (now.has(p.name)) {
+            QFont f = font();
+            f.setBold(true);
+            name->setFont(f);
+        }
+        setItem(r, 0, name);
+        const bool isBool = p.type == "bool", isAuto = p.type == "OnOffAuto";
+        const QString hint = p.def.isEmpty() ? tr("default") : tr("default: %1").arg(p.def);
+        if (isBool || isAuto) {
+            auto *c = new QComboBox;
+            c->addItem(hint, QString());
+            for (const char *v : {"on", "off"})
+                c->addItem(QLatin1String(v), QLatin1String(v));
+            if (isAuto)
+                c->addItem("auto", "auto");
+            const QString v = now.get(p.name);
+            c->setCurrentIndex(qMax(0, v == "true" || v == "yes" ? 1 : v == "false" || v == "no" ? 2 : c->findData(v)));
+            connect(c, &QComboBox::currentIndexChanged, this, [this, c, k = p.name] { emit edited(k, c->currentData().toString()); });
+            setCellWidget(r, 1, c);
+        } else {
+            auto *e = new QLineEdit(now.get(p.name));
+            e->setPlaceholderText(hint);
+            e->setFrame(false);
+            connect(e, &QLineEdit::textEdited, this, [this, k = p.name](const QString &t) { emit edited(k, t); });
+            setCellWidget(r, 1, e);
+        }
+        auto *what = new QTableWidgetItem(p.description == "on/off" || p.description == "on/off/auto" ? QString() : p.description);
+        what->setToolTip(p.description);
+        setItem(r, 2, what);
+    }
+}

@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Pieces the windows share.
+#pragma once
+#include "lemu.h"
+#include "options.h"
+#include <QDialog>
+#include <QIcon>
+#include <QTableWidget>
+#include <functional>
+
+class QComboBox;
+class QLineEdit;
+class QSpinBox;
+
+struct Settings {
+    static QString library();
+    static void setLibrary(const QString &path);
+    static Emulators emulators();
+    static void setFolders(const QStringList &folders);
+};
+
+QIcon archIcon(const QString &arch);
+QString fileFilter(FileRef::Role role);
+// Last folder used, remembered per kind of file.
+QString pickFile(QWidget *parent, FileRef::Role role, const QString &start = {});
+// Runs work off the interface thread behind a "please wait" box.
+bool runBusy(QWidget *parent, const QString &text, const std::function<QString()> &work);
+// Empty on success, else what qemu-img said.
+QString createImage(const QString &qemuImg, const QString &path, const QString &format, double gigabytes);
+void fillMachines(QComboBox *box, const Lemu *lemu, const QString &current);
+QString machineIn(const QComboBox *box);
+
+class NewDiskDialog : public QDialog {
+    Q_OBJECT
+public:
+    NewDiskDialog(const QString &name, QWidget *parent);
+    QString fileName() const;
+    QString format() const;
+    double gigabytes() const;
+private:
+    QLineEdit *m_name;
+    QComboBox *m_size, *m_format;
+};
+
+// Name, value and meaning of every property lemu reports for a thing.
+class PropertyTable : public QTableWidget {
+    Q_OBJECT
+public:
+    explicit PropertyTable(QWidget *parent = nullptr);
+    void show(const QList<Property> &known, const Props &now);
+signals:
+    void edited(const QString &key, const QString &value);     // empty: back to the default
+};

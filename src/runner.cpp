@@ -1,0 +1,274 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "runner.h"
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QProcess>
+#include <QUuid>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#else
+#include <cerrno>
+#include <signal.h>
+#endif
+
+Runner::Runner(const QString &dir, QObject *parent) : QObject(parent), m_dir(dir)
+{
+    m_retry.setInterval(100);
+    connect(&m_retry, &QTimer::timeout, this, &Runner::tryConnect);
+    connect(&m_socket, &QLocalSocket::readyRead, this, &Runner::readLines);
+    connect(&m_socket, &QLocalSocket::disconnected, this, [this] {
+        // lemu shuts the socket a moment before it is gone and its disks are free
+        m_ready = false;
+        m_retry.start();
+    });
+}
+
+Runner::~Runner()
+{
+    m_socket.disconnect(this);      // the VM goes on without us
+}
+
+void Runner::setState(State s)
+{
+    if (m_state == s)
+        return;
+    m_state = s;
+    emit changed();
+}
+
+bool Runner::alive() const
+{
+    if (m_pid <= 0)
+        return false;
+#ifdef Q_OS_WIN
+    HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, DWORD(m_pid));
+    if (!h)
+        return false;
+    const bool running = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
+    CloseHandle(h);
+    return running;
+#else
+    return ::kill(pid_t(m_pid), 0) == 0 || errno == EPERM;
+#endif
+}
+
+bool Runner::start(const Vm &vm, const QString &binary, const QStringList &extraArgs, QString *error)
+{
+    if (m_state != Stopped) {
+        *error = tr("It is already running.");
+        return false;
+    }
+    // Unix socket names are limited to about 100 bytes, so not in the VM's folder
+    const QString id = "rws-" + QUuid::createUuid().toString(QUuid::Id128).left(12);
+    QStringList args = vm.arguments() + extraArgs;
+#ifdef Q_OS_WIN
+    m_socketName = id;
+    args << "-qmp" << "pipe:" + id;
+#else
+    m_socketName = QDir::tempPath() + '/' + id;
+    args << "-qmp" << "unix:" + m_socketName + ",server=on,wait=off";
+#endif
+    QFile::remove(logFile());
+    QProcess p;
+    p.setProgram(binary);
+    p.setArguments(args);
+    p.setWorkingDirectory(m_dir);
+    p.setStandardInputFile(QProcess::nullDevice());
+    p.setStandardOutputFile(logFile(), QIODevice::Append);
+    p.setStandardErrorFile(logFile(), QIODevice::Append);
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert("SDL_MOUSE_FOCUS_CLICKTHROUGH", "1");    // as lemu's kits do
+    p.setProcessEnvironment(env);
+    if (!p.startDetached(&m_pid)) {
+        *error = tr("Cannot start %1: %2").arg(binary, p.errorString());
+        return false;
+    }
+    QFile run(m_dir + "/run.json");
+    if (run.open(QIODevice::WriteOnly))
+        run.write(QJsonDocument(QJsonObject{{"pid", m_pid}, {"socket", m_socketName}}).toJson());
+    m_clean = false;
+    m_since.start();
+    m_retry.start();
+    setState(Starting);
+    return true;
+}
+
+bool Runner::attach()
+{
+    QFile run(m_dir + "/run.json");
+    if (m_state != Stopped || !run.open(QIODevice::ReadOnly))
+        return false;
+    const QJsonObject o = QJsonDocument::fromJson(run.readAll()).object();
+    m_pid = o["pid"].toInteger();
+    m_socketName = o["socket"].toString();
+    // The process number may have been given to another program since; the
+    // socket cannot, so only the socket says the VM is still there.
+    QLocalSocket probe;
+    probe.connectToServer(m_socketName);
+    if (!alive() || !probe.waitForConnected(500)) {
+        run.close();
+        run.remove();
+        m_pid = 0;
+        return false;
+    }
+    probe.abort();
+    m_clean = false;
+    m_since.start();
+    m_retry.start();
+    setState(Starting);
+    return true;
+}
+
+void Runner::tryConnect()
+{
+    if (!alive()) {
+        ended();
+        return;
+    }
+    if (m_socket.state() == QLocalSocket::UnconnectedState)
+        m_socket.connectToServer(m_socketName);
+    if (m_socket.state() == QLocalSocket::ConnectedState)
+        m_retry.stop();
+}
+
+void Runner::ended()
+{
+    m_retry.stop();
+    m_socket.abort();
+    m_retry.stop();                             // abort() may have started it again
+    m_pid = 0;
+    m_ready = false;
+    m_replies.clear();
+    QFile::remove(m_dir + "/run.json");
+#ifndef Q_OS_WIN
+    if (!m_socketName.isEmpty())
+        QFile::remove(m_socketName);
+#endif
+    const bool early = m_state == Starting, clean = m_clean;
+    setState(Stopped);
+    if (!clean)
+        emit failed(early ? tr("lemu could not start this VM.\n\n%1").arg(logTail())
+                          : tr("lemu ended unexpectedly.\n\n%1").arg(logTail()));
+}
+
+QString Runner::logTail() const
+{
+    QFile f(logFile());
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    if (f.size() > 3000)
+        f.seek(f.size() - 3000);
+    return QString::fromUtf8(f.readAll()).trimmed();
+}
+
+void Runner::readLines()
+{
+    while (m_socket.canReadLine()) {
+        const QJsonObject o = QJsonDocument::fromJson(m_socket.readLine()).object();
+        if (o.contains("QMP")) {
+            m_ready = true;
+            command("qmp_capabilities");
+            command("query-status", {}, [this](const QJsonObject &r) {
+                const QString s = r["return"].toObject()["status"].toString();
+                setState(s == "running" ? Running : Paused);
+            });
+        } else if (o.contains("event"))
+            onEvent(o);
+        else if (o.contains("id")) {
+            const Reply r = m_replies.take(o["id"].toInt());
+            if (r)
+                r(o);
+        }
+    }
+}
+
+void Runner::onEvent(const QJsonObject &o)
+{
+    const QString e = o["event"].toString();
+    if (e == "STOP")
+        setState(Paused);
+    else if (e == "RESUME")
+        setState(Running);
+    else if (e == "SHUTDOWN")
+        m_clean = true;
+}
+
+void Runner::command(const QString &name, const QJsonObject &args, Reply reply)
+{
+    if (!m_ready)
+        return;
+    const int id = m_nextId++;
+    QJsonObject o{{"execute", name}, {"id", id}};
+    if (!args.isEmpty())
+        o["arguments"] = args;
+    m_replies[id] = reply;
+    m_socket.write(QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n');
+}
+
+void Runner::pause() { command("stop"); }
+void Runner::resume() { command("cont"); }
+void Runner::reset() { command("system_reset"); }
+void Runner::powerButton() { command("system_powerdown"); }
+void Runner::powerOff() { command("quit"); }
+
+void Runner::media(std::function<void(QList<Medium>)> done)
+{
+    command("query-block", {}, [done](const QJsonObject &r) {
+        QList<Medium> out;
+        for (const QJsonValue &v : r["return"].toArray()) {
+            const QJsonObject o = v.toObject();
+            if (!o["removable"].toBool())
+                continue;
+            Medium m;
+            const QString qdev = o["qdev"].toString();
+            m.device = o["device"].toString();
+            m.byId = m.device.isEmpty();
+            if (m.byId)
+                m.device = qdev;
+            m.label = m.byId ? qdev.section('/', -1) : m.device;
+            m.file = o["inserted"].toObject()["file"].toString();
+            if (!m.device.isEmpty())
+                out << m;
+        }
+        done(out);
+    });
+}
+
+static bool isLocked(const QJsonObject &r)
+{
+    const QString d = r["error"].toObject()["desc"].toString();
+    return d.contains("locked") || d.contains("not open");
+}
+
+void Runner::insert(const Medium &m, const QString &file, bool force)
+{
+    QJsonObject a{{m.byId ? "id" : "device", m.device}, {"filename", file}};
+    const QString format = detectFormat(file);
+    if (!format.isEmpty())
+        a["format"] = format;
+    if (force)
+        a["force"] = true;
+    command("blockdev-change-medium", a, [=, this](const QJsonObject &r) {
+        if (isLocked(r) && !force)
+            emit mediaLocked(m, file);
+        else if (r.contains("error"))
+            emit failed(tr("Cannot insert %1: %2").arg(file, r["error"].toObject()["desc"].toString()));
+        emit changed();
+    });
+}
+
+void Runner::eject(const Medium &m, bool force)
+{
+    QJsonObject a{{m.byId ? "id" : "device", m.device}};
+    if (force)
+        a["force"] = true;
+    command("eject", a, [=, this](const QJsonObject &r) {
+        if (isLocked(r) && !force)
+            emit mediaLocked(m, {});
+        else if (r.contains("error"))
+            emit failed(tr("Cannot eject: %1").arg(r["error"].toObject()["desc"].toString()));
+        emit changed();
+    });
+}

@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include "lemu.h"
+#include "vm.h"
+#include <QWizard>
+class QCheckBox;
+class QComboBox;
+class QLabel;
+class QLineEdit;
+class QTreeWidget;
+class QTreeWidgetItem;
+
+class NewVmWizard : public QWizard {
+    Q_OBJECT
+public:
+    explicit NewVmWizard(QWidget *parent = nullptr);
+    void accept() override;               // makes the folder and its files
+    Vm vm;
+    Emulators emus;
+    QSharedPointer<Lemu> lemu() const { return Lemu::probe(emus.find(vm.arch)); }
+};
+
+class GuestPage : public QWizardPage {
+    Q_OBJECT
+public:
+    explicit GuestPage(NewVmWizard *w);
+    bool isComplete() const override;
+    bool validatePage() override;
+    bool choose(const QString &id);       // a template id, or "empty/<arch>"
+private:
+    void filter(const QString &text);
+    void showCurrent();
+    NewVmWizard *w;
+    QList<Template> m_all;
+    QLineEdit *m_search;
+    QTreeWidget *m_tree;
+    QLabel *m_about;
+};
+
+class BasicsPage : public QWizardPage {
+    Q_OBJECT
+public:
+    explicit BasicsPage(NewVmWizard *w);
+    void initializePage() override;
+    bool isComplete() const override;
+    bool validatePage() override;
+    QString installCd() const;
+private:
+    NewVmWizard *w;
+    QLineEdit *m_name, *m_memory, *m_cd;
+    QComboBox *m_machine;
+    QLabel *m_where, *m_warning;
+};
+
+class FilesPage : public QWizardPage {
+    Q_OBJECT
+public:
+    enum Action { Create, Use, Blank, Lemus, Empty, Later };
+    struct Row { FileRef ref; QComboBox *action; QLineEdit *path; };
+    explicit FilesPage(NewVmWizard *w);
+    void initializePage() override;
+    void lookIn(const QString &folder);
+    QList<Row> rows;
+    QCheckBox *copyDisks;
+private:
+    NewVmWizard *w;
+    QWidget *m_box;
+    QLabel *m_found;
+};

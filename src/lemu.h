@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Finds lemu binaries and asks them what they can emulate. RetroWorkstation has no
+// machine or device tables of its own.
+#pragma once
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QSharedPointer>
+#include <QStringList>
+
+struct Machine { QString name, alias, description; int maxCpus = 1; bool isDefault = false; };
+struct Device { QString name, bus, description, category; };
+struct Property { QString name, type, description, def; };
+
+class Lemu {
+public:
+    // Asks the binary once; later calls for the same file are answered from memory.
+    static QSharedPointer<Lemu> probe(const QString &binary, QString *error = nullptr);
+
+    QString binary, version;
+    bool isLemu = false;                  // not stock QEMU
+    QList<Machine> machines;
+    QList<Device> devices;
+    QStringList cpus, displays, vgas, dataDirs;
+    QStringList launchArgs;               // -L for firmware kept beside the binary
+
+    const Machine *machine(const QString &name) const;    // by name or alias
+    // Options only this machine has, eg hpux-idle on the B160L.
+    QList<Property> machineProperties(const QString &machine);
+    QList<Property> deviceProperties(const QString &device);
+
+private:
+    QHash<QString, QList<Property>> cache;
+};
+
+// One short-lived lemu with no machine; returns each command's answer.
+QList<QJsonObject> askQmp(const QString &binary, const QList<QJsonObject> &commands, QString *error = nullptr);
+
+class Emulators {
+public:
+    explicit Emulators(const QStringList &folders = {}) : folders(folders) {}
+    // qemu-system-<arch> in the folders, or in the kits below them, then PATH.
+    QString find(const QString &arch) const;
+    QString tool(const QString &name, const QString &nextTo = {}) const;      // qemu-img
+    QStringList arches() const;
+    QStringList folders;
+};

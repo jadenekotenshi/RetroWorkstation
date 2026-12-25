@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+#include "runner.h"
+#include "vm.h"
+#include <QMainWindow>
+class QLabel;
+class QListWidget;
+class QListWidgetItem;
+class QMenu;
+class QPlainTextEdit;
+class QStackedWidget;
+class QTabWidget;
+class QTextBrowser;
+
+class MainWindow : public QMainWindow {
+    Q_OBJECT
+public:
+    MainWindow();
+    void reload(const QString &select = {});
+    void select(const QString &dir);
+private:
+    void showCurrent();
+    void updateItem(const QString &dir);
+    void newVm();
+    void editVm();
+    void startVm();
+    void powerOff();
+    void trashVm();
+    void fillMedia();
+    void openSettings();
+    Vm *current();
+    Runner *runner(const QString &dir);
+    QString overview(const Vm &v, Runner::State s) const;
+
+    QList<Vm> m_vms;
+    QHash<QString, Runner *> m_runners;
+    QListWidget *m_list;
+    QStackedWidget *m_stack;
+    QLabel *m_title;
+    QTabWidget *m_tabs;
+    QTextBrowser *m_overview;
+    QPlainTextEdit *m_notes, *m_log;
+    QMenu *m_media;
+    QAction *m_start, *m_pause, *m_button, *m_reset, *m_off, *m_edit, *m_open, *m_trash, *m_mediaAction;
+};
