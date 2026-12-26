@@ -64,7 +64,7 @@ disk image of it to copy to other Macs:
 
     tools/mac_app.sh
 
-Both are in `build-app`. They run on the kind of Mac they were made on (Apple silicon or
+The disk image is in `build-app`. It runs on the kind of Mac it was made on (Apple silicon or
 Intel), with the macOS that the script names at its end or newer. The licences and sources of
 the libraries inside are listed in the app, under `Contents/Resources/licenses`.
 

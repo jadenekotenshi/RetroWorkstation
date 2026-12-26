@@ -307,7 +307,7 @@ QString MainWindow::overview(const Vm &v, Runner::State s) const
                  .arg(Engine::label(v.engine));
     else if (!l && !other)
         h += tr("<p style=\"color:#c0392b\"><b>No lemu for %1.</b> Add its folder in Settings.</p>").arg(archLabel(v.arch));
-    else if (!l->isLemu)
+    else if (l && !l->isLemu)
         h += tr("<p style=\"color:#b9770e\">This would use ordinary QEMU, which lacks many of lemu's machines.</p>");
     if (l && !l->machine(v.machine()))
         h += tr("<p style=\"color:#c0392b\"><b>%1 has no machine called %2.</b></p>").arg(bin.toHtmlEscaped(), v.machine().toHtmlEscaped());

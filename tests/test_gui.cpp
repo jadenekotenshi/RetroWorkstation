@@ -73,6 +73,56 @@ private slots:
         m.show();
         shot(&m, "empty");
     }
+    // A VM of another emulator that is there and has all it needs: no lemu to ask.
+    void otherEngine() {
+        const QString before = Settings::library();
+        Settings::setLibrary(tmp.path() + "/other");
+        QFile program(tmp.path() + "/es40");
+        QVERIFY(program.open(QIODevice::WriteOnly) && program.setPermissions(QFile::ReadOwner | QFile::ExeOwner));
+        Vm v;
+        v.dir = tmp.path() + "/other/es40";
+        v.name = "Alpha";
+        v.arch = "alpha";
+        v.engine = "es40";
+        v.engineProgram = program.fileName();
+        QVERIFY(QDir().mkpath(v.dir));
+        QVERIFY(v.save());
+        {
+            MainWindow m;                       // the first VM is shown at once
+            m.show();
+            shot(&m, "main-es40");
+        }
+        Settings::setLibrary(before);
+    }
+    // RW_TEST_LIBRARY: a library whose VMs are all looked at, and not changed.
+    void everyVm() {
+        const QString library = qEnvironmentVariable("RW_TEST_LIBRARY"), before = Settings::library();
+        if (library.isEmpty())
+            QSKIP("RW_TEST_LIBRARY is not set");
+        Settings::setLibrary(library);
+        {
+            MainWindow m;
+            m.show();
+            for (const Vm &v : loadLibrary(library)) {
+                qInfo("%s", qPrintable(v.name));
+                m.select(v.dir);
+                auto *tabs = m.findChild<QTabWidget *>();
+                for (int i = 0; i < tabs->count(); ++i) {
+                    tabs->setCurrentIndex(i);
+                    QTest::qWait(20);
+                }
+                tabs->setCurrentIndex(0);
+                Editor e(v);
+                e.show();
+                for (int i = 0; i < e.findChild<QListWidget *>()->count(); ++i) {
+                    e.showPage(i);
+                    QTest::qWait(20);
+                }
+                QCOMPARE(e.vm.options, v.options);
+            }
+        }
+        Settings::setLibrary(before);
+    }
     void wizardMakesVms() {
         if (Settings::emulators().tool("qemu-img").isEmpty())
             QSKIP("needs qemu-img");

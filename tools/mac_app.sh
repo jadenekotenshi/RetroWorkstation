@@ -5,16 +5,18 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=build-app
-app=$out/RetroWorkstation.app
+# Spotlight and Launchpad skip .noindex folders, so these are not listed beside the installed app.
+app=$out/app.noindex/RetroWorkstation.app
+mkdir -p "$(dirname "$app")"
 brew=$(brew --prefix)
 plugins=$("$brew/bin/qmake6" -query QT_INSTALL_PLUGINS)
 
 # As old a macOS as Qt itself allows, rather than the one of this Mac.
 target=$(vtool -show-build "$brew/opt/qtbase/lib/QtCore.framework/QtCore" | awk '/minos/{print $2; exit}')
-cmake -S . -B $out/cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET="$target" -DCMAKE_PREFIX_PATH="$brew"
-cmake --build $out/cmake --target RetroWorkstation
+cmake -S . -B $out/cmake.noindex -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET="$target" -DCMAKE_PREFIX_PATH="$brew"
+cmake --build $out/cmake.noindex --target RetroWorkstation
 rm -rf "$app"
-cp -R $out/cmake/RetroWorkstation.app "$app"
+cp -R $out/cmake.noindex/RetroWorkstation.app "$app"
 
 # Only the two plugins a Widgets program needs, not every image format Homebrew has.
 mkdir -p "$app/Contents/PlugIns/platforms" "$app/Contents/PlugIns/styles"
