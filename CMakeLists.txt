@@ -38,6 +38,12 @@ endif()
 qt_add_executable(RetroWorkstation src/main.cpp)
 qt_add_resources(RetroWorkstation templates PREFIX / FILES templates/lemu.json templates/engines.json)
 target_link_libraries(RetroWorkstation PRIVATE gui)
+if(APPLE)
+  target_sources(RetroWorkstation PRIVATE packaging/macos/RetroWorkstation.icns)
+  set_source_files_properties(packaging/macos/RetroWorkstation.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  set_target_properties(RetroWorkstation PROPERTIES
+    MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Info.plist.in)
+endif()
 set_target_properties(RetroWorkstation PROPERTIES
   WIN32_EXECUTABLE ON MACOSX_BUNDLE ON
   MACOSX_BUNDLE_BUNDLE_NAME RetroWorkstation

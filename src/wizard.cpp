@@ -25,6 +25,7 @@ NewVmWizard::NewVmWizard(QWidget *parent) : QWizard(parent), emus(Settings::emul
     setWindowTitle(tr("New virtual machine"));
     setWizardStyle(ModernStyle);
     setOption(NoBackButtonOnStartPage);
+    setOption(NoCancelButton, false);           // off by default on a Mac
     addPage(new GuestPage(this));
     addPage(new BasicsPage(this));
     addPage(new FilesPage(this));

@@ -67,7 +67,9 @@ MainWindow::MainWindow()
     m_log->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     m_tabs = new QTabWidget;
     m_tabs->tabBar()->setFocusPolicy(Qt::TabFocus);
-    m_screenPage = new QWidget;
+    // Added and removed by showScreen: Qt's Mac style crashes on a hidden tab.
+    m_screenPage = new QWidget(this);
+    m_screenPage->hide();
     auto *sv = new QVBoxLayout(m_screenPage);
     sv->setContentsMargins(0, 0, 0, 0);
     auto *sh = new QHBoxLayout;
@@ -92,8 +94,6 @@ MainWindow::MainWindow()
     connect(m_full, &QPushButton::toggled, this, &MainWindow::setFull);
     connect(m_screen, &ScreenView::capturedChanged, this, &MainWindow::screenHint);
     connect(m_screen, &ScreenView::resized, this, &MainWindow::fitScreen);
-    m_tabs->addTab(m_screenPage, tr("Screen"));
-    m_tabs->setTabVisible(0, false);
     m_tabs->addTab(m_overview, tr("Overview"));
     m_tabs->addTab(m_notes, tr("Notes"));
     m_tabs->addTab(m_log, tr("Log"));
@@ -181,6 +181,16 @@ MainWindow::MainWindow()
     auto *quit = act(tr("Quit"), &QWidget::close, QKeySequence::Quit);
     quit->setMenuRole(QAction::QuitRole);
     file->addAction(quit);
+    auto *about = new QAction(tr("About RetroWorkstation"), this);
+    about->setMenuRole(QAction::AboutRole);
+    connect(about, &QAction::triggered, this, [this] {
+        QMessageBox::about(this, tr("About RetroWorkstation"),
+                           tr("<b>RetroWorkstation %1</b><p>Runs vintage workstations in lemu, IRIS, es40 and Previous.</p>"
+                              "<p><a href=\"https://github.com/jadenekotenshi/RetroWorkstation\">github.com/jadenekotenshi/RetroWorkstation</a></p>"
+                              "<p>Free software under the GNU GPL, version 2 or later. Uses Qt %2.</p>")
+                               .arg(RW_VERSION, qVersion()));
+    });
+    file->addAction(about);
     auto *machine = menuBar()->addMenu(tr("Machine"));
     machine->addActions({m_start, m_pause, m_button, m_reset, m_off});
     machine->addSeparator();
@@ -475,7 +485,7 @@ void MainWindow::startVm()
     m_fit = launch.screen;
     if (!runner(v.dir)->start(launch, &error))
         QMessageBox::warning(this, v.name, error);
-    else if (launch.screen)
+    else if (launch.screen && m_tabs->indexOf(m_screenPage) >= 0)
         m_tabs->setCurrentWidget(m_screenPage);
 }
 
@@ -484,7 +494,7 @@ void MainWindow::showScreen()
 {
     const Vm *v = current();
     const QString socket = v ? runner(v->dir)->screenSocket() : QString();
-    const bool on = !socket.isEmpty(), was = m_tabs->isTabVisible(0);
+    const bool on = !socket.isEmpty(), was = m_tabs->indexOf(m_screenPage) >= 0;
     if (!on && m_full->isChecked())
         m_full->setChecked(false);
     m_screen->open(socket);
@@ -492,8 +502,13 @@ void MainWindow::showScreen()
     if (on == was)
         return;
     const QSignalBlocker b(m_tabs);             // we are inside showCurrent
-    m_tabs->setTabVisible(0, on);
-    m_tabs->setCurrentIndex(on ? 0 : m_tabs->currentIndex() == 0 ? 1 : m_tabs->currentIndex());
+    if (on) {
+        m_tabs->insertTab(0, m_screenPage, tr("Screen"));
+        m_tabs->setCurrentIndex(0);
+    } else {
+        m_tabs->removeTab(0);
+        m_screenPage->hide();
+    }
 }
 
 void MainWindow::screenHint()

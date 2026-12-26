@@ -52,6 +52,16 @@ Needs CMake 3.21, a C++20 compiler and Qt 6.4 or newer. On macOS:
     cmake --build build
     open build/RetroWorkstation.app
 
+That one needs Homebrew's Qt to stay installed. For an app that needs nothing else, and a
+disk image of it to copy to other Macs:
+
+    tools/mac_app.sh
+
+Both are in `build-app`. They run on the kind of Mac they were made on (Apple silicon or
+Intel), with the macOS that the script names at its end or newer. The app is not notarized
+by Apple, so another Mac blocks it at first: allow it under System Settings > Privacy &
+Security > Open Anyway. The emulators are not in it.
+
 Then open Settings and add the folder of your lemu: its source or build folder, or
 an unpacked kit. Plain QEMU works too, for the machines it has. Add the folders of
 IRIS, es40 and Previous there too: their source folders once built, or where the

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- A CRT workstation: monitor, flat system unit and keyboard on a slate tile. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6d6b98"/><stop offset="1" stop-color="#34335a"/></linearGradient>
+    <linearGradient id="case" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1ede0"/><stop offset="1" stop-color="#cbc5b2"/></linearGradient>
+    <linearGradient id="unit" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6e1d1"/><stop offset="1" stop-color="#b5ae99"/></linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4b4f86"/><stop offset="1" stop-color="#23254a"/></linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <ellipse cx="512" cy="826" rx="318" ry="22" fill="#000" opacity=".25"/>
+  <!-- monitor -->
+  <path d="M430 602h164l22 40H408z" fill="#a49d88"/>
+  <rect x="262" y="196" width="500" height="414" rx="34" fill="url(#case)"/>
+  <rect x="302" y="234" width="420" height="318" rx="26" fill="#3a382f"/>
+  <rect x="316" y="248" width="392" height="290" rx="20" fill="url(#glass)"/>
+  <rect x="690" y="572" width="34" height="12" rx="6" fill="#58c26a"/>
+  <!-- windows on the screen -->
+  <rect x="338" y="272" width="74" height="112" fill="#b9b9bf"/><rect x="338" y="272" width="74" height="22" fill="#0c0c10"/>
+  <path d="M350 312h50M350 334h50M350 356h36" stroke="#4a4a55" stroke-width="7"/>
+  <rect x="436" y="306" width="244" height="190" fill="#e9e9ec"/><rect x="436" y="306" width="244" height="26" fill="#0c0c10"/>
+  <rect x="443" y="312" width="14" height="14" fill="#b9b9bf"/>
+  <path d="M456 362l22 18-22 18" fill="none" stroke="#1d1d28" stroke-width="10"/><path d="M492 400h42" stroke="#1d1d28" stroke-width="10"/>
+  <path d="M456 432h150M456 460h104" stroke="#8a8a97" stroke-width="8"/>
+  <!-- system unit -->
+  <rect x="222" y="640" width="580" height="86" rx="14" fill="url(#unit)"/>
+  <rect x="560" y="668" width="200" height="14" rx="4" fill="#5d5849"/><rect x="560" y="692" width="120" height="8" rx="4" fill="#8d8673"/>
+  <path d="M256 662v42M276 662v42M296 662v42M316 662v42M336 662v42" stroke="#9a937e" stroke-width="8"/>
+  <!-- keyboard -->
+  <path d="M250 752h524l34 62a10 10 0 0 1-9 14H225a10 10 0 0 1-9-14z" fill="url(#case)"/>
+  <path d="M274 772h476M266 790h492M258 808h508" stroke="#8d8673" stroke-width="9" stroke-dasharray="26 7"/>
+</svg>

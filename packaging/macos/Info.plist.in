@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleName</key>
+	<string>${MACOSX_BUNDLE_BUNDLE_NAME}</string>
+	<key>CFBundleIdentifier</key>
+	<string>${MACOSX_BUNDLE_GUI_IDENTIFIER}</string>
+	<key>CFBundleExecutable</key>
+	<string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
+	<key>CFBundleVersion</key>
+	<string>${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
+	<key>CFBundleShortVersionString</key>
+	<string>${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
+	<key>CFBundleIconFile</key>
+	<string>RetroWorkstation</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>GPL version 2 or later</string>
+	<!-- macOS asks these in RetroWorkstation's name for the emulators it starts. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>An emulated computer wants to record sound.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Emulated computers use this to reach other computers on your network.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Emulators, disk images and CDs of your virtual machines may be there.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Emulators, disk images and CDs of your virtual machines may be there.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Emulators, disk images and CDs of your virtual machines may be there.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Disk images and CDs of your virtual machines may be there.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Disk images and CDs of your virtual machines may be there.</string>
+</dict>
+</plist>
