@@ -17,7 +17,7 @@ public:
     void accept() override;               // makes the folder and its files
     Vm vm;
     Emulators emus;
-    QSharedPointer<Lemu> lemu() const { return Lemu::probe(emus.find(vm.arch)); }
+    QSharedPointer<Lemu> lemu() const { return Lemu::probe(emus.find(vm.arch, vm.machine())); }
 };
 
 class GuestPage : public QWizardPage {
@@ -47,6 +47,7 @@ public:
     QString installCd() const;
 private:
     void fillMachine();
+    void changeMachine();
     NewVmWizard *w;
     QLineEdit *m_name, *m_memory, *m_cd;
     QComboBox *m_machine, *m_engine;

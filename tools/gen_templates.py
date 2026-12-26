@@ -52,7 +52,7 @@ FAMILIES = {
     "rm200": ("Siemens Nixdorf", "RM200 and RM300"),
     "sam440ep": ("Amiga", "Sam440ep"),
     "sun4m": ("Sun", "SPARCstation (sun4m)"),
-    "sun4u": ("Sun", "UltraSPARC (sun4u)"),
+    "sun4u": ("Sun", "Ultra 5 (sun4u, PCI)"),
     "sun4v-ldom": ("Sun", "UltraSPARC T (sun4v)"),
     "xt": ("PC", "IBM PC XT"),
 }

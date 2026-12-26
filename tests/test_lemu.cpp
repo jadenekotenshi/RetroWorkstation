@@ -135,7 +135,7 @@ private slots:
         Vm v;
         if (!v.load(qEnvironmentVariable("RW_TEST_VM")))
             QSKIP("RW_TEST_VM is not set");
-        const auto l = Lemu::probe(v.emulator.isEmpty() ? emus.find(v.arch) : v.emulator);
+        const auto l = Lemu::probe(v.emulator.isEmpty() ? emus.find(v.arch, v.machine()) : v.emulator);
         QVERIFY(l);
         QVERIFY(v.missing(l->dataDirs).isEmpty());
         Runner r(v.dir);
@@ -196,7 +196,8 @@ private slots:
                 standIns(v, emus.tool("qemu-img", emus.find(v.arch)));
                 j.p->setWorkingDirectory(v.dir);
                 j.p->setProcessChannelMode(QProcess::MergedChannels);
-                j.p->start(emus.find(v.arch), v.arguments() + Lemu::probe(emus.find(v.arch))->launchArgs << "-S" << "-audio" << "none" << "-qmp" << "stdio");
+                const QString bin = emus.find(v.arch, v.machine());
+                j.p->start(bin, v.arguments() + Lemu::probe(bin)->launchArgs << "-S" << "-audio" << "none" << "-qmp" << "stdio");
                 // it reads this once every device is up, and then ends with 0
                 j.p->write("{\"execute\":\"qmp_capabilities\"}\n{\"execute\":\"quit\"}\n");
                 j.since.start();

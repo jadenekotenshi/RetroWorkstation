@@ -84,7 +84,7 @@ void Editor::showPage(int n) { m_list->setCurrentRow(n); }
 
 void Editor::findLemu()
 {
-    const QString own = vm.emulator, found = m_emus.find(vm.arch);
+    const QString own = vm.emulator, found = m_emus.find(vm.arch, vm.machine());
     QString error;
     m_lemu = Lemu::probe(own.isEmpty() ? found : own, &error);
     m_emulator->setPlaceholderText(found.isEmpty() ? tr("none found for %1").arg(archLabel(vm.arch)) : found);

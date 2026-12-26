@@ -1217,6 +1217,362 @@
      "user"
     ]
    ]
+  },
+  {
+   "id": "ultra2/sol26",
+   "name": "Solaris 2.6 SPARC ULTRA2",
+   "vendor": "Sun",
+   "family": "Ultra 2 (sun4u, SBus)",
+   "arch": "sparc64",
+   "summary": "Solaris 2.6 on a Sun Ultra 2 (sun4u: UltraSPARC-II, 1 GB, Creator3D graphics, SCSI disk, hme network)",
+   "notes": "Needs a lemu with the Ultra 2, which is new: tenox7/lemu pull request 150. The machine has Sun's own OpenBoot 3.25, SBus and SCSI, and a Creator3D screen at 1280x1024. To install, put the CD or DVD in the CD drive and type boot cdrom at the ok prompt; boot disk starts the installed system. For a second processor set CPUs to 2; Solaris then keeps almost two of this computer's cores busy even when idle. Memory: 512, 1024, 1536 or 2048 MB. It starts the desktop in 256 colours. For 24-bit colour, copy /usr/dt/config/Xservers to /etc/dt/config/Xservers and add \"-dev /dev/fb defdepth 24\" to the Xsun line. Solaris 2.6 needs Sun's patch 105703-29 too, or the login screen may not appear. Port 42026 on this computer goes to the guest's telnet.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "ultra2,creator=on"
+    ],
+    [
+     "m",
+     "1024"
+    ],
+    [
+     "drive",
+     "file=sol26.qcow2,if=scsi,bus=0,unit=0,format=qcow2"
+    ],
+    [
+     "drive",
+     "if=scsi,bus=0,unit=6,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user,hostname=sol26,hostfwd=tcp:127.0.0.1:42026-:23"
+    ],
+    [
+     "serial",
+     "vc"
+    ]
+   ]
+  },
+  {
+   "id": "ultra2/sol7",
+   "name": "Solaris 7 SPARC ULTRA2",
+   "vendor": "Sun",
+   "family": "Ultra 2 (sun4u, SBus)",
+   "arch": "sparc64",
+   "summary": "Solaris 7 on a Sun Ultra 2 (sun4u: UltraSPARC-II, 1 GB, Creator3D graphics, SCSI disk, hme network)",
+   "notes": "Needs a lemu with the Ultra 2, which is new: tenox7/lemu pull request 150. The machine has Sun's own OpenBoot 3.25, SBus and SCSI, and a Creator3D screen at 1280x1024. To install, put the CD or DVD in the CD drive and type boot cdrom at the ok prompt; boot disk starts the installed system. For a second processor set CPUs to 2; Solaris then keeps almost two of this computer's cores busy even when idle. Memory: 512, 1024, 1536 or 2048 MB. It starts the desktop in 256 colours. For 24-bit colour, copy /usr/dt/config/Xservers to /etc/dt/config/Xservers and add \"-dev /dev/fb defdepth 24\" to the Xsun line. Port 42027 on this computer goes to the guest's telnet.",
+   "unixzoo": "Sun Solaris 7 SPARC64",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "ultra2,creator=on"
+    ],
+    [
+     "m",
+     "1024"
+    ],
+    [
+     "drive",
+     "file=sol7.qcow2,if=scsi,bus=0,unit=0,format=qcow2"
+    ],
+    [
+     "drive",
+     "if=scsi,bus=0,unit=6,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user,hostname=sol7,hostfwd=tcp:127.0.0.1:42027-:23"
+    ],
+    [
+     "serial",
+     "vc"
+    ]
+   ]
+  },
+  {
+   "id": "ultra2/sol8",
+   "name": "Solaris 8 SPARC ULTRA2",
+   "vendor": "Sun",
+   "family": "Ultra 2 (sun4u, SBus)",
+   "arch": "sparc64",
+   "summary": "Solaris 8 on a Sun Ultra 2 (sun4u: UltraSPARC-II, 1 GB, Creator3D graphics, SCSI disk, hme network)",
+   "notes": "Needs a lemu with the Ultra 2, which is new: tenox7/lemu pull request 150. The machine has Sun's own OpenBoot 3.25, SBus and SCSI, and a Creator3D screen at 1280x1024. To install, put the CD or DVD in the CD drive and type boot cdrom at the ok prompt; boot disk starts the installed system. For a second processor set CPUs to 2; Solaris then keeps almost two of this computer's cores busy even when idle. Memory: 512, 1024, 1536 or 2048 MB. It starts the desktop in 256 colours. For 24-bit colour, copy /usr/dt/config/Xservers to /etc/dt/config/Xservers and add \"-dev /dev/fb defdepth 24\" to the Xsun line. Port 42028 on this computer goes to the guest's telnet.",
+   "unixzoo": "Sun Solaris 8 SPARC64",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "ultra2,creator=on"
+    ],
+    [
+     "m",
+     "1024"
+    ],
+    [
+     "drive",
+     "file=sol8.qcow2,if=scsi,bus=0,unit=0,format=qcow2"
+    ],
+    [
+     "drive",
+     "if=scsi,bus=0,unit=6,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user,hostname=sol8,hostfwd=tcp:127.0.0.1:42028-:23"
+    ],
+    [
+     "serial",
+     "vc"
+    ]
+   ]
+  },
+  {
+   "id": "ultra2/sol9",
+   "name": "Solaris 9 SPARC ULTRA2",
+   "vendor": "Sun",
+   "family": "Ultra 2 (sun4u, SBus)",
+   "arch": "sparc64",
+   "summary": "Solaris 9 on a Sun Ultra 2 (sun4u: UltraSPARC-II, 1 GB, Creator3D graphics, SCSI disk, hme network)",
+   "notes": "Needs a lemu with the Ultra 2, which is new: tenox7/lemu pull request 150. The machine has Sun's own OpenBoot 3.25, SBus and SCSI, and a Creator3D screen at 1280x1024. To install, put the CD or DVD in the CD drive and type boot cdrom at the ok prompt; boot disk starts the installed system. For a second processor set CPUs to 2; Solaris then keeps almost two of this computer's cores busy even when idle. Memory: 512, 1024, 1536 or 2048 MB. It starts the desktop in 256 colours. For 24-bit colour, copy /usr/dt/config/Xservers to /etc/dt/config/Xservers and add \"-dev /dev/fb defdepth 24\" to the Xsun line. Port 42029 on this computer goes to the guest's telnet.",
+   "unixzoo": "Sun Solaris 9 SPARC64",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "ultra2,creator=on"
+    ],
+    [
+     "m",
+     "1024"
+    ],
+    [
+     "drive",
+     "file=sol9.qcow2,if=scsi,bus=0,unit=0,format=qcow2"
+    ],
+    [
+     "drive",
+     "if=scsi,bus=0,unit=6,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user,hostname=sol9,hostfwd=tcp:127.0.0.1:42029-:23"
+    ],
+    [
+     "serial",
+     "vc"
+    ]
+   ]
+  },
+  {
+   "id": "ultra2/sol10",
+   "name": "Solaris 10 SPARC ULTRA2",
+   "vendor": "Sun",
+   "family": "Ultra 2 (sun4u, SBus)",
+   "arch": "sparc64",
+   "summary": "Solaris 10 on a Sun Ultra 2 (sun4u: UltraSPARC-II, 1 GB, Creator3D graphics, SCSI disk, hme network)",
+   "notes": "Needs a lemu with the Ultra 2, which is new: tenox7/lemu pull request 150. The machine has Sun's own OpenBoot 3.25, SBus and SCSI, and a Creator3D screen at 1280x1024. To install, put the CD or DVD in the CD drive and type boot cdrom at the ok prompt; boot disk starts the installed system. For a second processor set CPUs to 2; Solaris then keeps almost two of this computer's cores busy even when idle. Memory: 512, 1024, 1536 or 2048 MB. It starts the desktop in 24-bit colour by itself. Port 42030 on this computer goes to the guest's telnet.",
+   "unixzoo": "Sun Solaris 10 SPARC64",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "ultra2,creator=on"
+    ],
+    [
+     "m",
+     "1024"
+    ],
+    [
+     "drive",
+     "file=sol10.qcow2,if=scsi,bus=0,unit=0,format=qcow2"
+    ],
+    [
+     "drive",
+     "if=scsi,bus=0,unit=6,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user,hostname=sol10,hostfwd=tcp:127.0.0.1:42030-:23"
+    ],
+    [
+     "serial",
+     "vc"
+    ]
+   ]
+  },
+  {
+   "id": "ultra2/netbsd",
+   "name": "NetBSD 11.1 SPARC ULTRA2",
+   "vendor": "Sun",
+   "family": "Ultra 2 (sun4u, SBus)",
+   "arch": "sparc64",
+   "summary": "NetBSD 11.1 on a Sun Ultra 2 (sun4u: UltraSPARC-II, 1 GB, Creator3D graphics, SCSI disk, hme network)",
+   "notes": "Needs a lemu with the Ultra 2, which is new: tenox7/lemu pull request 150. The machine has Sun's own OpenBoot 3.25, SBus and SCSI, and a Creator3D screen at 1280x1024. To install, put the CD or DVD in the CD drive and type boot cdrom at the ok prompt; boot disk starts the installed system. For a second processor set CPUs to 2; Solaris then keeps almost two of this computer's cores busy even when idle. Memory: 512, 1024, 1536 or 2048 MB. X works on the Creator as it comes: log in on the screen and start it there. Port 42031 on this computer goes to the guest's ssh, if a server runs there.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "ultra2,creator=on"
+    ],
+    [
+     "m",
+     "1024"
+    ],
+    [
+     "drive",
+     "file=netbsd.qcow2,if=scsi,bus=0,unit=0,format=qcow2"
+    ],
+    [
+     "drive",
+     "if=scsi,bus=0,unit=6,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user,hostname=netbsd,hostfwd=tcp:127.0.0.1:42031-:22"
+    ],
+    [
+     "serial",
+     "vc"
+    ]
+   ]
+  },
+  {
+   "id": "ultra2/openbsd",
+   "name": "OpenBSD 8.0 SPARC ULTRA2",
+   "vendor": "Sun",
+   "family": "Ultra 2 (sun4u, SBus)",
+   "arch": "sparc64",
+   "summary": "OpenBSD 8.0 on a Sun Ultra 2 (sun4u: UltraSPARC-II, 1 GB, Creator3D graphics, SCSI disk, hme network)",
+   "notes": "Needs a lemu with the Ultra 2, which is new: tenox7/lemu pull request 150. The machine has Sun's own OpenBoot 3.25, SBus and SCSI, and a Creator3D screen at 1280x1024. To install, put the CD or DVD in the CD drive and type boot cdrom at the ok prompt; boot disk starts the installed system. For a second processor set CPUs to 2; Solaris then keeps almost two of this computer's cores busy even when idle. Memory: 512, 1024, 1536 or 2048 MB. For X, choose the plain driver, wsfb, in /etc/X11/xorg.conf, as its driver for the Creator hangs. Turn sndiod off, as it hangs too. Port 42032 on this computer goes to the guest's ssh, if a server runs there.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "ultra2,creator=on"
+    ],
+    [
+     "m",
+     "1024"
+    ],
+    [
+     "drive",
+     "file=openbsd.qcow2,if=scsi,bus=0,unit=0,format=qcow2"
+    ],
+    [
+     "drive",
+     "if=scsi,bus=0,unit=6,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user,hostname=openbsd,hostfwd=tcp:127.0.0.1:42032-:22"
+    ],
+    [
+     "serial",
+     "vc"
+    ]
+   ]
+  },
+  {
+   "id": "ultra2/debian",
+   "name": "Debian sparc64 SPARC ULTRA2",
+   "vendor": "Sun",
+   "family": "Ultra 2 (sun4u, SBus)",
+   "arch": "sparc64",
+   "summary": "Debian sparc64 on a Sun Ultra 2 (sun4u: UltraSPARC-II, 1 GB, Creator3D graphics, SCSI disk, hme network)",
+   "notes": "Needs a lemu with the Ultra 2, which is new: tenox7/lemu pull request 150. The machine has Sun's own OpenBoot 3.25, SBus and SCSI, and a Creator3D screen at 1280x1024. To install, put the CD or DVD in the CD drive and type boot cdrom at the ok prompt; boot disk starts the installed system. For a second processor set CPUs to 2; Solaris then keeps almost two of this computer's cores busy even when idle. Memory: 512, 1024, 1536 or 2048 MB. There is no CD drive at first, because GRUB waits many minutes for an empty one: give the CD in this assistant and take the drive out after the install. Before the installer restarts, open its shell, add sun_esp to /etc/initramfs-tools/modules and run update-initramfs -u, or the system does not find its disk. Write /dev/sda1 for /boot in /etc/fstab. Port 42033 on this computer goes to the guest's ssh, if a server runs there.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [
+    [
+     "drive",
+     "file=/RW-CD.iso,if=scsi,bus=0,unit=6,media=cdrom,readonly=on,format=raw"
+    ]
+   ],
+   "options": [
+    [
+     "M",
+     "ultra2,creator=on"
+    ],
+    [
+     "m",
+     "1024"
+    ],
+    [
+     "drive",
+     "file=debian.qcow2,if=none,id=disk0,format=qcow2"
+    ],
+    [
+     "device",
+     "scsi-hd,drive=disk0,scsi-id=0"
+    ],
+    [
+     "nic",
+     "user,hostname=debian,hostfwd=tcp:127.0.0.1:42033-:22"
+    ],
+    [
+     "serial",
+     "vc"
+    ]
+   ]
+  },
+  {
+   "id": "ultra2/freebsd",
+   "name": "FreeBSD 12.4 SPARC ULTRA2",
+   "vendor": "Sun",
+   "family": "Ultra 2 (sun4u, SBus)",
+   "arch": "sparc64",
+   "summary": "FreeBSD 12.4 on a Sun Ultra 2 (sun4u: UltraSPARC-II, 1 GB, Creator3D graphics, SCSI disk, hme network)",
+   "notes": "Needs a lemu with the Ultra 2, which is new: tenox7/lemu pull request 150. The machine has Sun's own OpenBoot 3.25, SBus and SCSI, and a Creator3D screen at 1280x1024. To install, put the CD or DVD in the CD drive and type boot cdrom at the ok prompt; boot disk starts the installed system. For a second processor set CPUs to 2; Solaris then keeps almost two of this computer's cores busy even when idle. Memory: 512, 1024, 1536 or 2048 MB. The last FreeBSD for SPARC64. There is no X for the Creator. Port 42034 on this computer goes to the guest's ssh, if a server runs there.",
+   "unixzoo": "",
+   "engine": "",
+   "settings": {},
+   "cd": [],
+   "options": [
+    [
+     "M",
+     "ultra2,creator=on"
+    ],
+    [
+     "m",
+     "1024"
+    ],
+    [
+     "drive",
+     "file=freebsd.qcow2,if=scsi,bus=0,unit=0,format=qcow2"
+    ],
+    [
+     "drive",
+     "if=scsi,bus=0,unit=6,media=cdrom,readonly=on"
+    ],
+    [
+     "nic",
+     "user,hostname=freebsd,hostfwd=tcp:127.0.0.1:42034-:22"
+    ],
+    [
+     "serial",
+     "vc"
+    ]
+   ]
   }
  ]
 }

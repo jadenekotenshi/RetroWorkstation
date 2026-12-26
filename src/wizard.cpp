@@ -20,6 +20,14 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
+static QString notHere(const QString &engine, const Vm &vm, const Emulators &emus)
+{
+    if (!(engine.isEmpty() ? emus.find(vm.arch) : Engine::find(engine, emus)).isEmpty())
+        return engine.isEmpty() && !emus.has(vm.arch, vm.machine())
+                   ? NewVmWizard::tr(" (none found here has the machine %1)").arg(vm.machine()) : QString();
+    return NewVmWizard::tr(" (not found here)");
+}
+
 NewVmWizard::NewVmWizard(QWidget *parent) : QWizard(parent), emus(Settings::emulators())
 {
     setWindowTitle(tr("New virtual machine"));
@@ -79,7 +87,10 @@ GuestPage::GuestPage(NewVmWizard *w) : QWizardPage(w), w(w)
         it->setData(0, Qt::UserRole + 1, i);
         it->setIcon(0, archIcon(t.arch));
         const auto here = [&](const QString &engine) {
-            return engine.isEmpty() ? have.contains(t.arch) : !engines.value(engine).isEmpty();
+            if (!engine.isEmpty())
+                return !engines.value(engine).isEmpty();
+            // Few lemus have the Ultra 2 yet. Asking for every machine would take long.
+            return have.contains(t.arch) && (!t.id.startsWith("ultra2/") || w->emus.has(t.arch, "ultra2"));
         };
         const QStringList can = Engine::choices(t.instantiate());
         if (std::none_of(can.begin(), can.end(), here))
@@ -154,8 +165,7 @@ void GuestPage::showCurrent()
     asVm.engine = Engine::suggested(asVm, w->emus);
     QStringList runs;
     for (const QString &e : Engine::choices(asVm)) {
-        const bool here = !(e.isEmpty() ? w->emus.find(t.arch) : Engine::find(e, w->emus)).isEmpty();
-        runs << Engine::label(e) + (here ? QString() : tr(" (not found here)"));
+        runs << Engine::label(e) + notHere(e, asVm, w->emus);
     }
     html += tr("<p>Runs in: %1</p>").arg(runs.join(", "));
     QStringList need;
@@ -257,6 +267,7 @@ BasicsPage::BasicsPage(NewVmWizard *w) : QWizardPage(w), w(w)
                                : tr("The recipe was made for %1. Its other settings may not fit another machine.").arg(was));
     });
     connect(m_engine, &QComboBox::currentIndexChanged, this, &BasicsPage::fillMachine);
+    connect(m_machine, &QComboBox::activated, this, &BasicsPage::changeMachine);
     connect(pick, &QPushButton::clicked, this, [this] {
         const QString p = pickFile(this, FileRef::Cdrom);
         if (!p.isEmpty())
@@ -274,8 +285,7 @@ void BasicsPage::initializePage()
         const QSignalBlocker b(m_engine);
         m_engine->clear();
         for (const QString &e : Engine::choices(w->vm)) {
-            const bool here = !(e.isEmpty() ? w->emus.find(w->vm.arch) : Engine::find(e, w->emus)).isEmpty();
-            m_engine->addItem(Engine::label(e) + (here ? QString() : tr(" (not found here)")), e);
+            m_engine->addItem(Engine::label(e) + notHere(e, w->vm, w->emus), e);
         }
         m_engine->setCurrentIndex(qMax(0, m_engine->findData(w->vm.engine)));
         m_engine->setEnabled(m_engine->count() > 1);
@@ -295,6 +305,30 @@ void BasicsPage::fillMachine()
     }
     m_machine->setEnabled(lemu);
     m_warning->setText(lemu ? QString() : tr("Choose another machine or processor later with Edit, under Emulator."));
+}
+
+// The Ultra 5 has IDE disks and the Ultra 2 SCSI, so a system goes from one to
+// the other with that machine's settings.
+void BasicsPage::changeMachine()
+{
+    const QString to = machineIn(m_machine), had = w->vm.templateId;
+    if (!w->vm.engine.isEmpty() || to == w->vm.machine() || (to != "sun4u" && to != "ultra2"))
+        return;
+    const QString id = to + '/' + had.section('/', 1);
+    const QList<Template> all = loadTemplates();
+    const auto from = std::find_if(all.begin(), all.end(), [&](const Template &t) { return t.id == had; });
+    const auto other = std::find_if(all.begin(), all.end(), [&](const Template &t) { return t.id == id; });
+    if (from == all.end())                      // an empty machine: any will do
+        return;
+    if (other == all.end()) {
+        m_warning->setText(tr("There are no settings for this system on that machine. Its disks may not fit there."));
+        return;
+    }
+    const QString name = m_name->text(), memory = m_memory->text();
+    w->vm = other->instantiate();
+    m_name->setText(name == from->name ? other->name : name);
+    m_memory->setText(memory);
+    m_warning->setText(tr("Disks and cards now fit this machine. A disk with a system installed on the other one does not start here."));
 }
 
 bool BasicsPage::isComplete() const { return !m_name->text().trimmed().isEmpty(); }
@@ -385,7 +419,7 @@ void FilesPage::initializePage()
         // the BIOS of an AHA-1540B reaches 1 GB
         const bool small = std::any_of(w->vm.options.begin(), w->vm.options.end(),
                                        [](const Option &o) { return o.name == "device" && Props(o.value).type() == "aha154x"; });
-        const QString gb = small ? "1" : "2";
+        const QString gb = small ? "1" : w->vm.arch == "sparc64" ? "9" : "2";
         const auto update = [action, path, pick, gb] {
             const int a = action->currentData().toInt();
             path->setVisible(a == Use || a == Create);

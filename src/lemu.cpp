@@ -149,6 +149,8 @@ QSharedPointer<Lemu> Lemu::probe(const QString &binary, QString *error)
         const QJsonObject o = v.toObject();
         Machine m{o["name"].toString(), o["alias"].toString(), described.value(o["name"].toString()),
                   o["cpu-max"].toInt(1), o["is-default"].toBool()};
+        if (m.name == "sun4u" && l->isLemu)     // which sun4u it is, next to the Ultra 2
+            m.description = "Sun Ultra 5 (sun4u, PCI)";
         if (m.name != "none")
             l->machines << m;
     }
@@ -235,18 +237,47 @@ QString Emulators::tool(const QString &name, const QString &nextTo) const
         if (f.isExecutable())
             return f.filePath();
     }
-    for (const QString &folder : folders)
-        for (const QString &p : places(folder)) {
-            const QFileInfo f(p + '/' + name + exe);
-            if (f.isFile() && f.isExecutable())
-                return f.absoluteFilePath();
-        }
-    return QStandardPaths::findExecutable(name);
+    return all(name).value(0);
 }
 
-QString Emulators::find(const QString &arch) const
+// The folders themselves first: they were chosen by hand.
+QStringList Emulators::everywhere() const
 {
-    return tool("qemu-system-" + arch);
+    QStringList l;
+    for (const QString &f : folders)
+        l << places(f);
+    for (const QString &f : folders)
+        for (const QString &sub : QDir(f).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name))
+            l << places(f + '/' + sub);
+    l.removeDuplicates();
+    return l;
+}
+
+QStringList Emulators::all(const QString &name) const
+{
+    QStringList l;
+    for (const QString &p : everywhere())
+        if (const QFileInfo f(p + '/' + name + exe); f.isFile() && f.isExecutable())
+            l << f.absoluteFilePath();
+    if (const QString p = QStandardPaths::findExecutable(name); !p.isEmpty())
+        l << p;
+    return l;
+}
+
+QString Emulators::find(const QString &arch, const QString &machine) const
+{
+    const QStringList l = all("qemu-system-" + arch);
+    if (!machine.isEmpty() && l.size() > 1)
+        for (const QString &bin : l)
+            if (const auto q = Lemu::probe(bin); q && q->machine(machine))
+                return bin;
+    return l.value(0);
+}
+
+bool Emulators::has(const QString &arch, const QString &machine) const
+{
+    const auto l = Lemu::probe(find(arch, machine));
+    return l && (machine.isEmpty() || l->machine(machine));
 }
 
 QString Emulators::vgaBios() const
@@ -267,8 +298,7 @@ QStringList Emulators::arches() const
 {
     QSet<QString> s;
     QStringList where = QString::fromLocal8Bit(qgetenv("PATH")).split(QDir::listSeparator(), Qt::SkipEmptyParts);
-    for (const QString &f : folders)
-        where << places(f);
+    where << everywhere();
     static const QRegularExpression re("^qemu-system-([a-z0-9_]+)(\\.exe)?$");
     for (const QString &w : where)
         for (const QString &n : QDir(w).entryList({"qemu-system-*"}, QDir::Files | QDir::Executable))

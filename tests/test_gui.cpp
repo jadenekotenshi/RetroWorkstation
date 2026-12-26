@@ -156,6 +156,39 @@ private slots:
         s.show();
         shot(&s, "settings");
     }
+    // Two sun4u machines: a system goes from one to the other with its settings.
+    void ultraChoice() {
+        const Emulators emus = Settings::emulators();
+        if (!emus.has("sparc64", "ultra2"))
+            QSKIP("no lemu with the Ultra 2");
+        NewVmWizard w;
+        w.show();
+        QVERIFY(qobject_cast<GuestPage *>(w.currentPage())->choose("sun4u/sol8"));
+        shot(&w, "ultra-guest");
+        w.next();
+        QComboBox *box = nullptr;
+        for (QComboBox *c : w.currentPage()->findChildren<QComboBox *>())
+            if (c->findData("ultra2") >= 0)
+                box = c;
+        QVERIFY(box);
+        QCOMPARE(box->currentText(), "sun4u - Sun Ultra 5 (sun4u, PCI)");
+        const auto pick = [&](const char *m) {
+            box->setCurrentIndex(box->findData(QLatin1StringView(m)));
+            emit box->activated(box->currentIndex());
+        };
+        pick("ultra2");
+        shot(&w, "ultra-basics");
+        QCOMPARE(w.vm.templateId, "ultra2/sol8");
+        QCOMPARE(w.vm.name, "Solaris 8 SPARC ULTRA2");
+        pick("sun4u");
+        QCOMPARE(w.vm.templateId, "sun4u/sol8");
+        pick("ultra2");
+        w.next();
+        shot(&w, "ultra-files");
+        QCOMPARE(w.vm.machine(), "ultra2");
+        QCOMPARE(w.vm.options.drives().size(), 2);
+        QVERIFY(Lemu::probe(Engine::program(w.vm, emus))->machine("ultra2"));
+    }
     // RW_TEST_SCRIPTS: a folder of run scripts to try.
     // A pretend server that sends its data in awkward pieces.
     void screenProtocol() {

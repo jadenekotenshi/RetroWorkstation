@@ -8,7 +8,7 @@ RetroWorkstation sets up the machine, disks, firmware and network for it.
 
 ![Choosing a system](docs/new-vm.png)
 
-- **173 templates**, nearly all made from lemu's own recipes: NeXT, Sun, SGI, HP, IBM, DEC, Apple,
+- **182 templates**, nearly all made from lemu's own recipes: NeXT, Sun, SGI, HP, IBM, DEC, Apple,
   Be, Acorn, Amiga, Atari, MIPS, Siemens Nixdorf and PC systems.
 - **No architecture is special.** Machines, CPUs, cards and their options are read
   from the lemu you have, so options such as `hpux-idle` on an HP B160L show up
@@ -28,7 +28,7 @@ inspired by [AQEMU](https://github.com/tobimensch/aqemu); it shares no code with
 
 ## Status
 
-Early: version 0.3. Developed on macOS. Linux should build, and Windows has code
+Early: version 0.4. Developed on macOS. Linux should build, and Windows has code
 for it, but neither has been tried.
 
 - The built-in screen is for lemu only. IRIS, es40 and Previous open their own window,
@@ -69,7 +69,8 @@ Intel), with the macOS that the script names at its end or newer. The licences a
 the libraries inside are listed in the app, under `Contents/Resources/licenses`.
 
 Then open Settings and add the folder of your lemu: its source or build folder, or
-an unpacked kit. Plain QEMU works too, for the machines it has. Add the folders of
+an unpacked kit, or the folder those are in. With several lemus, a VM uses the first one
+that has its machine: the Sun Ultra 2 is in few yet. Plain QEMU works too, for the machines it has. Add the folders of
 IRIS, es40 and Previous there too: their source folders once built, or where the
 programs are. Applications and PATH are searched as well.
 

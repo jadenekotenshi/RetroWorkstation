@@ -39,10 +39,15 @@ QList<QJsonObject> askQmp(const QString &binary, const QList<QJsonObject> &comma
 class Emulators {
 public:
     explicit Emulators(const QStringList &folders = {}) : folders(folders) {}
-    // qemu-system-<arch> in the folders, or in the kits below them, then PATH.
-    QString find(const QString &arch) const;
+    // qemu-system-<arch> in the folders, then in the folders below them, then PATH.
+    // With a machine, the first one that has it, or else the first.
+    QString find(const QString &arch, const QString &machine = {}) const;
+    bool has(const QString &arch, const QString &machine) const;
     QString tool(const QString &name, const QString &nextTo = {}) const;      // qemu-img
     QStringList arches() const;
     QString vgaBios() const;            // the free one lemu comes with
     QStringList folders;
+private:
+    QStringList all(const QString &name) const;
+    QStringList everywhere() const;
 };

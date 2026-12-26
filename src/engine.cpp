@@ -582,7 +582,7 @@ QString Engine::find(const QString &e, const Emulators &emus)
 QString Engine::program(const Vm &vm, const Emulators &emus)
 {
     if (vm.engine.isEmpty())
-        return vm.emulator.isEmpty() ? emus.find(vm.arch) : vm.emulator;
+        return vm.emulator.isEmpty() ? emus.find(vm.arch, vm.machine()) : vm.emulator;
     return vm.engineProgram.isEmpty() ? find(vm.engine, emus) : vm.engineProgram;
 }
 
