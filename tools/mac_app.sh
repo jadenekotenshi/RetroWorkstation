@@ -27,6 +27,51 @@ cp COPYING "$app/Contents/Resources/"
     -executable="$app/Contents/PlugIns/platforms/libqcocoa.dylib" \
     -executable="$app/Contents/PlugIns/styles/libqmacstyle.dylib"
 
+# The licences of Qt and the other libraries ask for their texts, and where to get the source.
+lic="$app/Contents/Resources/licenses"
+mkdir -p "$lic"
+cp packaging/licenses/*.txt "$lic/"
+bin_of() { if [ -d "$1" ]; then echo "$1/$(basename "$1" .framework)"; else echo "$1"; fi; }
+uuid() { dwarfdump --uuid "$(bin_of "$1")" | awk '{print $2}' | sort | tr '\n' ' '; }
+kegs=$(for f in "$app"/Contents/Frameworks/*; do
+    n=$(basename "$f")
+    id=$(uuid "$f")
+    from=
+    for c in "$brew"/opt/*/lib/"$n"; do         # the same name can be in several, such as Qt 5 and 6
+        if [ -e "$c" ] && [ "$(uuid "$c")" = "$id" ]; then from=$c; break; fi
+    done
+    [ -n "$from" ] || { echo "error: where is $n from?" >&2; exit 1; }
+    realpath "$from" | sed -E 's|(.*/Cellar/[^/]+/[^/]+)/.*|\1|'
+done | sort -u)
+while IFS= read -r keg; do
+    name=$(basename "$(dirname "$keg")")
+    mkdir -p "$lic/$name"
+    find "$keg/" -maxdepth 1 \( -iname 'licen[sc]e*' -o -iname 'copying*' -o -iname 'copyright*' -o -iname 'notice*' \) \
+        -exec cp -L {} "$lic/$name/" \;
+    find "$keg/" -path '*/share/qt/sbom/*.spdx' -exec cp -L {} "$lic/$name/" \;
+    rmdir "$lic/$name" 2>/dev/null || true
+done <<< "$kegs"
+{
+    echo "RetroWorkstation is under the GNU GPL, version 2 or later: see COPYING."
+    echo "https://github.com/jadenekotenshi/RetroWorkstation"
+    echo
+    echo "This app also has these libraries, as built by Homebrew (https://brew.sh). Only the paths"
+    echo "they find each other by were changed. Their licence texts are here or in the folder with"
+    echo "their name."
+    while IFS= read -r keg; do
+        name=$(basename "$(dirname "$keg")")
+        echo
+        echo "$name $(basename "$keg")"
+        python3 - "$keg/.brew/$name.rb" <<'PY'
+import re, sys
+s = open(sys.argv[1]).read()
+print("  source: " + re.search(r'^  url "([^"]+)"', s, re.M)[1])
+m = re.search(r'^  license (.+?)(?=\n\n|\n  \w)', s, re.M | re.S)
+print("  licence: " + " ".join(m[1].split()))
+PY
+    done <<< "$kegs"
+} > "$lic/README.txt"
+
 # Nothing may still point at Homebrew, and the oldest macOS is that of the newest part.
 oldest=14.0
 while IFS= read -r f; do

@@ -43,6 +43,13 @@ for it, but neither has been tried.
 - Two lemu recipes have no template: the AIX PS/2 cluster (two VMs that run
   together) and OS/2 Beta 1 for PowerPC (needs a helper script).
 
+## Download
+
+For a Mac with Apple silicon and macOS 26 or newer, there is a disk image under
+[Releases](https://github.com/jadenekotenshi/RetroWorkstation/releases). Drag the app to
+Applications. It is not notarized by Apple, so the Mac blocks it the first time: allow it
+under System Settings > Privacy & Security > Open Anyway. The emulators are not in it.
+
 ## Build
 
 Needs CMake 3.21, a C++20 compiler and Qt 6.4 or newer. On macOS:
@@ -58,9 +65,8 @@ disk image of it to copy to other Macs:
     tools/mac_app.sh
 
 Both are in `build-app`. They run on the kind of Mac they were made on (Apple silicon or
-Intel), with the macOS that the script names at its end or newer. The app is not notarized
-by Apple, so another Mac blocks it at first: allow it under System Settings > Privacy &
-Security > Open Anyway. The emulators are not in it.
+Intel), with the macOS that the script names at its end or newer. The licences and sources of
+the libraries inside are listed in the app, under `Contents/Resources/licenses`.
 
 Then open Settings and add the folder of your lemu: its source or build folder, or
 an unpacked kit. Plain QEMU works too, for the machines it has. Add the folders of
