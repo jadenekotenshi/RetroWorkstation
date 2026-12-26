@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 cmake_minimum_required(VERSION 3.21)
-project(RetroWorkstation VERSION 0.4.0 LANGUAGES CXX)
+project(RetroWorkstation VERSION 0.5.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -16,6 +16,8 @@ add_library(core STATIC
   src/import.cpp src/import.h
   src/lemu.cpp src/lemu.h
   src/engine.cpp src/engine.h
+  src/traffic.cpp src/traffic.h
+  src/combos.cpp src/combos.h
   src/runner.cpp src/runner.h)
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC Qt6::Core Qt6::Network)
@@ -25,6 +27,7 @@ add_library(gui STATIC
   src/ui.cpp src/ui.h
   src/mainwindow.cpp src/mainwindow.h
   src/importdialog.cpp src/importdialog.h
+  src/guestbar.cpp src/guestbar.h
   src/screen.cpp src/screen.h src/keymap.h
   src/wizard.cpp src/wizard.h
   src/editor.cpp src/editor.h

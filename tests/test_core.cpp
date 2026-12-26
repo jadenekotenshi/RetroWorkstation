@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "combos.h"
+#include "runner.h"
+#include "traffic.h"
 #include "engine.h"
 #include "import.h"
 #include "vm.h"
@@ -24,6 +27,52 @@ class TestCore : public QObject {
         return {};
     }
 private slots:
+    void traffic() {
+        const auto le = [](std::initializer_list<quint32> l) {
+            QByteArray b;
+            for (quint32 v : l)
+                b.append(reinterpret_cast<const char *>(&v), 4);
+            return b;
+        };
+        const QByteArray head = le({0xa1b2c3d4, 0x00040002, 0, 0, 1, 1});
+        const QByteArray all = head + le({5, 6, 1, 1514}) + "x" + head + le({5, 7, 1, 60}) + "y" + le({5, 8, 1, 90});
+        for (int step : {1, 7, 1000}) {         // however the pipe cuts it up
+            Traffic::Count c;
+            QByteArray rest;
+            for (qsizetype i = 0; i < all.size(); i += step)
+                rest = Traffic::count(rest + all.mid(i, step), &c);
+            QCOMPARE(c.packets.load(), 2u);
+            QCOMPARE(c.bytes.load(), 1574u);
+            QCOMPARE(rest.size(), 16);          // the last one lacks its byte
+        }
+        QCOMPARE(Runner::networkNames("lance.0: index=0,type=nic,model=lance\r\n \\ n0: index=0,type=user,net=10.0.2.0\r\n"),
+                 QStringList{"n0"});
+        QCOMPARE(Runner::networkNames("hub 0\r\n \\ hub0port1: #net121: index=0,type=user\r\n \\ hub0port0: pcnet.0: index=0,type=nic\r\n"
+                                      "x: index=0,type=nic\r\n \\ net0: index=0,type=vmnet-bridged,ifname=en0\r\n"),
+                 (QStringList{"#net121", "net0"}));
+    }
+    void specialKeys() {
+        QCOMPARE(parseKeys(" Ctrl + Alt+F2 "), (QStringList{"ctrl", "alt", "f2"}));
+        QCOMPARE(parseKeys("ctrl-alt-del"), (QStringList{"ctrl", "alt", "delete"}));
+        QCOMPARE(parseKeys("L1 a"), (QStringList{"stop", "a"}));
+        QCOMPARE(parseKeys("Cmd+`"), (QStringList{"meta_l", "grave_accent"}));
+        QCOMPARE(parseKeys("ctrl+-"), (QStringList{"ctrl", "minus"}));
+        QVERIFY(parseKeys("  ").isEmpty());
+        Vm v;
+        const auto first = [&](const char *arch, const char *machine) {
+            v.arch = arch;
+            v.options = {{"M", machine, true}};
+            return combos(v).first().keys;
+        };
+        QCOMPARE(first("sparc", "SS-20"), (QStringList{"stop", "a"}));
+        QCOMPARE(first("sparc64", "ultra2,creator=on"), (QStringList{"stop", "a"}));
+        QCOMPARE(first("m68k", "next-cube"), (QStringList{"meta_l", "grave_accent"}));
+        QCOMPARE(combos(v)[2].keys, QStringList{"f10"});
+        first("m68k", "next-station-turbo-color");
+        QCOMPARE(combos(v)[2].keys, QStringList{"power"});
+        QCOMPARE(first("ppc", "mac99,via=pmu"), (QStringList{"meta_l", "alt", "esc"}));
+        QCOMPARE(first("i386", "pc"), (QStringList{"ctrl", "alt", "delete"}));
+    }
     void initTestCase() {
         QString e;
         all = loadTemplates(&e);

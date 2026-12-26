@@ -18,6 +18,7 @@
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QThread>
 
 QString Settings::library()
@@ -26,6 +27,10 @@ QString Settings::library()
 }
 void Settings::setLibrary(const QString &path) { QSettings().setValue("library", path); }
 Emulators Settings::emulators() { return Emulators(QSettings().value("lemuFolders").toStringList()); }
+QString Settings::pictures()
+{
+    return QSettings().value("pictures", QStandardPaths::writableLocation(QStandardPaths::PicturesLocation) + "/RetroWorkstation").toString();
+}
 bool Settings::screenInApp() { return QSettings().value("screenInApp", true).toBool(); }
 void Settings::setScreenInApp(bool on) { QSettings().setValue("screenInApp", on); }
 void Settings::setFolders(const QStringList &f) { QSettings().setValue("lemuFolders", f); }

@@ -13,6 +13,9 @@ class QStackedWidget;
 class QTabWidget;
 class QTextBrowser;
 class QToolBar;
+class QHBoxLayout;
+class QVBoxLayout;
+class GuestBar;
 class ScreenView;
 
 class MainWindow : public QMainWindow {
@@ -37,6 +40,8 @@ private:
     void powerOff();
     void trashVm();
     void fillMedia();
+    void takePicture();
+    void savePicture(const QString &name, const QImage &image);
     void openSettings();
     Vm *current();
     Runner *runner(const QString &dir);
@@ -54,8 +59,11 @@ private:
     QToolBar *m_bar;
     QWidget *m_screenPage;
     ScreenView *m_screen;
-    QLabel *m_hint;
+    QLabel *m_hint, *m_saved;
+    GuestBar *m_guest;
+    QVBoxLayout *m_detail;
+    QHBoxLayout *m_screenRow;
     QPushButton *m_full;
     bool m_fit = false;                   // size the window to the guest once
-    QAction *m_start, *m_pause, *m_button, *m_reset, *m_off, *m_edit, *m_open, *m_trash, *m_mediaAction;
+    QAction *m_start, *m_pause, *m_button, *m_reset, *m_off, *m_edit, *m_open, *m_trash, *m_mediaAction, *m_shot, *m_keysAction;
 };

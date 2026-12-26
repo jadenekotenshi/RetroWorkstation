@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mainwindow.h"
 #include "editor.h"
+#include "guestbar.h"
 #include "importdialog.h"
 #include "screen.h"
 #include "settingsdialog.h"
@@ -13,6 +14,7 @@
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QDesktopServices>
+#include <QDateTime>
 #include <QDir>
 #include <QFontDatabase>
 #include <QLabel>
@@ -21,13 +23,15 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QPointer>
+#include <QRegularExpression>
 #include <QScreen>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QTextBrowser>
 #include <QToolBar>
-#include <QToolButton>
+#include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -72,7 +76,7 @@ MainWindow::MainWindow()
     m_screenPage->hide();
     auto *sv = new QVBoxLayout(m_screenPage);
     sv->setContentsMargins(0, 0, 0, 0);
-    auto *sh = new QHBoxLayout;
+    auto *sh = m_screenRow = new QHBoxLayout;
     sh->setContentsMargins(6, 4, 6, 0);
     m_hint = new QLabel;
     m_hint->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -98,8 +102,12 @@ MainWindow::MainWindow()
     m_tabs->addTab(m_notes, tr("Notes"));
     m_tabs->addTab(m_log, tr("Log"));
     auto *detail = new QWidget;
-    auto *dv = new QVBoxLayout(detail);
+    auto *dv = m_detail = new QVBoxLayout(detail);
     dv->addWidget(m_title);
+    m_guest = new GuestBar;
+    dv->addWidget(m_guest);
+    connect(m_guest, &GuestBar::screenshot, this, &MainWindow::takePicture);
+    connect(m_guest, &GuestBar::aboutToAsk, m_screen, &ScreenView::release);
     dv->addWidget(m_tabs, 1);
 
     auto *welcome = new QWidget;
@@ -159,6 +167,13 @@ MainWindow::MainWindow()
     m_media = new QMenu(tr("Discs"), this);
     m_mediaAction = m_media->menuAction();
     connect(m_media, &QMenu::aboutToShow, this, &MainWindow::fillMedia);
+    m_shot = act(tr("Screenshot"), &MainWindow::takePicture, QKeySequence("Ctrl+Shift+S"));
+    auto *keys = new QMenu(tr("Send keys"), this);
+    m_keysAction = keys->menuAction();
+    connect(keys, &QMenu::aboutToShow, this, [this, keys] {
+        m_screen->release();
+        m_guest->fillKeys(keys);
+    });
 
     bar->addAction(fresh);
     bar->addSeparator();
@@ -166,9 +181,6 @@ MainWindow::MainWindow()
     bar->addAction(m_pause);
     bar->addAction(m_off);
     bar->addSeparator();
-    bar->addAction(m_mediaAction);
-    if (auto *b = qobject_cast<QToolButton *>(bar->widgetForAction(m_mediaAction)))
-        b->setPopupMode(QToolButton::InstantPopup);
     bar->addAction(m_edit);
 
     auto *file = menuBar()->addMenu(tr("File"));
@@ -194,7 +206,7 @@ MainWindow::MainWindow()
     auto *machine = menuBar()->addMenu(tr("Machine"));
     machine->addActions({m_start, m_pause, m_button, m_reset, m_off});
     machine->addSeparator();
-    machine->addAction(m_mediaAction);
+    machine->addActions({m_mediaAction, m_keysAction, m_shot});
     machine->addSeparator();
     machine->addActions({m_edit, m_open, m_trash});
     m_list->addActions({m_start, m_pause, m_off, m_edit, m_open, m_trash});
@@ -207,7 +219,9 @@ MainWindow::MainWindow()
             startVm();
     });
     connect(m_tabs, &QTabWidget::currentChanged, this, &MainWindow::showCurrent);
-    statusBar();
+    m_saved = new QLabel;
+    statusBar()->addWidget(m_saved, 1);
+    connect(m_saved, &QLabel::linkActivated, this, [](const QString &folder) { QDesktopServices::openUrl(QUrl(folder)); });
     reload();
 }
 
@@ -358,15 +372,18 @@ void MainWindow::showCurrent()
     m_edit->setEnabled(v && !on);
     m_trash->setEnabled(v && !on);
     m_open->setEnabled(v);
-    for (QAction *a : {m_pause, m_button, m_reset, m_off, m_mediaAction})
+    for (QAction *a : {m_pause, m_button, m_reset, m_off, m_mediaAction, m_shot, m_keysAction})
         a->setEnabled(ready);
-    const Runner *r = v ? runner(v->dir) : nullptr;
+    Runner *r = v ? runner(v->dir) : nullptr;
     if (ready && !r->full()) {                  // what the others can be asked to do
         m_pause->setEnabled(false);
         m_button->setEnabled(false);
         m_reset->setEnabled(r->controlled());
+        m_keysAction->setEnabled(r->controlled());
+        m_shot->setEnabled(false);
     }
     m_pause->setText(s == Runner::Paused ? tr("Resume") : tr("Pause"));
+    m_guest->show(v ? *v : Vm(), ready ? r : nullptr);
     if (!v)
         return;
     m_title->setText(v->name);
@@ -541,6 +558,8 @@ void MainWindow::setFull(bool on)
 {
     for (QWidget *w : std::initializer_list<QWidget *>{m_list, m_bar, m_title, m_tabs->tabBar(), statusBar()})
         w->setVisible(!on);
+    // its row goes next to the screen's own controls, to leave the guest more room
+    on ? m_screenRow->insertWidget(1, m_guest) : m_detail->insertWidget(1, m_guest);
     m_full->setText(on ? tr("Leave full screen") : tr("Full screen"));
     m_screen->setEnlarge(on);
     on ? showFullScreen() : showNormal();
@@ -629,7 +648,7 @@ void MainWindow::fillMedia()
         for (const Medium &m : l) {
             auto *sub = m_media->addMenu(m.label + ": " + (m.file.isEmpty() ? tr("empty") : QFileInfo(m.file).fileName()));
             sub->addAction(tr("Insert..."), this, [this, r, m] {
-                const QString f = pickFile(this, m.label.contains("floppy") || m.label.startsWith("fd") ? FileRef::Floppy : FileRef::Cdrom);
+                const QString f = pickFile(this, isFloppy(m) ? FileRef::Floppy : FileRef::Cdrom);
                 if (!f.isEmpty())
                     r->insert(m, f);
             });
@@ -639,6 +658,44 @@ void MainWindow::fillMedia()
             m_media->addAction(tr("No CD or floppy drives"))->setEnabled(false);
         m_media->addSeparator();
         m_media->addAction(tr("Discs changed here go back at the next start"))->setEnabled(false);
+    });
+}
+
+void MainWindow::takePicture()
+{
+    const Vm *v = current();
+    if (!v || !m_shot->isEnabled())
+        return;
+    if (m_tabs->currentWidget() == m_screenPage && !m_screen->image().isNull())
+        savePicture(v->name, m_screen->image());        // what is shown, a console too
+    else
+        runner(v->dir)->picture([this, self = QPointer<MainWindow>(this), name = v->name](const QString &file) {
+            if (self)
+                savePicture(name, QImage(file));
+        });
+}
+
+void MainWindow::savePicture(const QString &name, const QImage &image)
+{
+    const QString folder = Settings::pictures();
+    QString file = name;
+    file.replace(QRegularExpression("[/\\\\:]"), "-");
+    file += QDateTime::currentDateTime().toString(" yyyy-MM-dd 'at' HH.mm.ss");
+    QString path = folder + '/' + file + ".png";
+    for (int n = 2; QFileInfo::exists(path); ++n)
+        path = folder + '/' + file + QString(" (%1).png").arg(n);
+    if (image.isNull() || !QDir().mkpath(folder) || !image.save(path)) {
+        QMessageBox::warning(this, tr("Screenshot"), image.isNull() ? tr("The guest has no screen to take a picture of.")
+                                                                    : tr("Cannot write %1").arg(path));
+        return;
+    }
+    statusBar()->clearMessage();
+    m_saved->setText(tr("Saved %1. <a href=\"%2\">Open the folder</a>")
+                         .arg(QFileInfo(path).fileName().toHtmlEscaped(), QUrl::fromLocalFile(folder).toString(QUrl::FullyEncoded)));
+    const QString now = m_saved->text();
+    QTimer::singleShot(20000, this, [this, now] {
+        if (m_saved->text() == now)
+            m_saved->clear();
     });
 }
 

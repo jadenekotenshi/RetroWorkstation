@@ -5,6 +5,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
+#include <QRegularExpression>
+#include <QTemporaryFile>
 #include <QUuid>
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -52,6 +54,14 @@ Runner::Runner(const QString &dir, QObject *parent) : QObject(parent), m_dir(dir
 
 Runner::~Runner()
 {
+    blockSignals(true);
+    for (const QString &f : std::as_const(m_filters))
+        command("object-del", {{"id", f}});
+    if (m_ready && !m_filters.isEmpty()) {
+        m_socket->waitForBytesWritten(200);
+        if (m_state == Running)
+            m_socket->waitForReadyRead(200);    // before the pipes go
+    }
     m_local.disconnect(this);       // the VM goes on without us
     m_tcp.disconnect(this);
 }
@@ -206,6 +216,8 @@ void Runner::ended()
     m_pid = 0;
     m_ready = false;
     m_replies.clear();
+    m_filters.clear();
+    m_traffic.reset();
     QFile::remove(m_dir + "/run.json");
 #ifndef Q_OS_WIN
     if (!m_socketName.isEmpty())
@@ -239,6 +251,7 @@ void Runner::readLines()
         if (o.contains("QMP")) {
             m_ready = true;
             command("qmp_capabilities");
+            watchNetwork();
             command("query-status", {}, [this](const QJsonObject &r) {
                 const QString s = r["return"].toObject()["status"].toString();
                 setState(s == "running" || (m_port && s == "prelaunch") ? Running : Paused);
@@ -262,6 +275,95 @@ void Runner::onEvent(const QJsonObject &o)
         setState(Running);
     else if (e == "SHUTDOWN")
         m_clean = true;
+    else if (e == "DEVICE_TRAY_MOVED")          // the guest may have ejected it
+        emit changed();
+}
+
+// Has lemu report every packet to and from the network. Not on Windows, which
+// has no such pipes, and not in the other emulators.
+void Runner::watchNetwork()
+{
+    m_filters.clear();
+    m_traffic.reset();
+#ifndef Q_OS_WIN
+    if (m_socketName.isEmpty())
+        return;
+    command("human-monitor-command", {{"command-line", "info network"}}, [this](const QJsonObject &r) {
+        const QStringList nets = networkNames(r["return"].toString());
+        if (nets.isEmpty())
+            return;
+        auto t = std::make_unique<Traffic>(m_socketName);
+        if (!t->ok())
+            return;
+        m_traffic = std::move(t);
+        for (int i = 0; i < nets.size(); ++i)
+            for (bool out : {false, true}) {
+                const QString id = QString("rws-net%1-%2").arg(i).arg(out ? "out" : "in");
+                command("object-del", {{"id", id}});        // left by one that crashed
+                // "tx" is what the network sends: the guest gets it
+                const bool last = out && i == nets.size() - 1;
+                command("object-add", {{"qom-type", "filter-dump"}, {"id", id}, {"netdev", nets[i]}, {"queue", out ? "rx" : "tx"},
+                                       {"file", m_traffic->pipe(out)}, {"maxlen", 1}}, [this, id, last](const QJsonObject &a) {
+                    if (!a.contains("error"))
+                        m_filters << id;
+                    if (!last || !m_traffic)
+                        return;
+                    m_traffic->removePipes();
+                    if (m_filters.isEmpty())
+                        m_traffic.reset();
+                    emit changed();
+                });
+            }
+    });
+#endif
+}
+
+QStringList Runner::networkNames(const QString &info)
+{
+    static const QRegularExpression line("([^\\s\\\\:]+): index=\\d+,type=([\\w-]+)");
+    QStringList out;
+    for (auto i = line.globalMatch(info); i.hasNext();) {
+        const auto m = i.next();
+        if (m.captured(2) != "nic" && m.captured(2) != "hubport")
+            out << m.captured(1);
+    }
+    return out;
+}
+
+void Runner::sendKeys(const QStringList &keys)
+{
+    const auto events = [keys](bool down) {
+        QJsonArray l;
+        for (const QString &k : keys) {
+            const QJsonObject e{{"type", "key"}, {"data", QJsonObject{{"down", down}, {"key", QJsonObject{{"type", "qcode"}, {"data", k}}}}}};
+            down ? l.append(e) : l.prepend(e);      // let go in the other order
+        }
+        return QJsonObject{{"events", l}};
+    };
+    command("input-send-event", events(true), [this, keys, events](const QJsonObject &r) {
+        if (r.contains("error")) {
+            emit failed(tr("Cannot press %1: %2").arg(keys.join('+'), r["error"].toObject()["desc"].toString()));
+            return;
+        }
+        QTimer::singleShot(150, this, [this, events] { command("input-send-event", events(false)); });
+    });
+}
+
+void Runner::picture(std::function<void(const QString &)> done)
+{
+    // PPM, which every lemu can write; relative names would be in the VM's folder
+    QTemporaryFile f(QDir::tempPath() + "/rws-XXXXXX.ppm");
+    if (!f.open()) {
+        done({});
+        return;
+    }
+    f.setAutoRemove(false);
+    const QString name = f.fileName();
+    f.close();
+    command("screendump", {{"filename", name}}, [name, done](const QJsonObject &r) {
+        done(r.contains("error") ? QString() : name);
+        QFile::remove(name);
+    });
 }
 
 void Runner::command(const QString &name, const QJsonObject &args, Reply reply)

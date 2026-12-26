@@ -17,6 +17,7 @@ struct Settings {
     static void setLibrary(const QString &path);
     static Emulators emulators();
     static void setFolders(const QStringList &folders);
+    static QString pictures();                  // where screenshots go
     static bool screenInApp();
     static void setScreenInApp(bool on);
 };

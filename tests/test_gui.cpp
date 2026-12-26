@@ -2,6 +2,7 @@
 // The windows, driven off screen. RW_TEST_SHOTS: a folder for pictures.
 #include "engine.h"
 #include "keymap.h"
+#include "guestbar.h"
 #include "screen.h"
 #include "editor.h"
 #include "importdialog.h"
@@ -25,6 +26,10 @@
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QMenu>
+#include <QSignalSpy>
+#include <QTabWidget>
+#include <QToolButton>
 
 class TestGui : public QObject {
     Q_OBJECT
@@ -368,6 +373,89 @@ private slots:
             QVERIFY(!view->isVisible());
             QVERIFY(!QFile::exists(socket));
             QVERIFY(!QApplication::activeModalWidget());
+        }
+        Settings::setLibrary(before);
+    }
+    // Drives, screenshot, keys and network of a real PC that starts from the network.
+    void guestControls() {
+        if (Settings::emulators().find("i386").isEmpty())
+            QSKIP("no lemu for i386");
+        const QString before = Settings::library();
+        Settings::setLibrary(tmp.path() + "/controls");
+        QSettings().setValue("pictures", tmp.path() + "/pictures");
+        QFile floppy(tmp.path() + "/boot disk.img");
+        QVERIFY(floppy.open(QIODevice::WriteOnly) && floppy.resize(1474560));
+        floppy.close();
+        Vm pc;
+        pc.dir = Settings::library() + "/pc";
+        pc.name = "PC: a/b";
+        pc.arch = "i386";
+        pc.options = {{"M", "pc", true}, {"m", "64", true}, {"nic", "user,model=pcnet", true}, {"audio", "none", true},
+                      {"boot", "n", true}, {"serial", "none", true}};
+        QVERIFY(pc.save());
+        {
+            MainWindow m;
+            m.show();
+            auto *bar = m.findChild<GuestBar *>();
+            auto *view = m.findChild<ScreenView *>();
+            auto *light = m.findChild<TrafficLight *>();
+            QVERIFY(!bar->isVisible());
+            with<QAction>(&m, "Start")->trigger();
+            const auto button = [&](const QString &start) -> QAbstractButton * {
+                for (QAbstractButton *b : bar->findChildren<QAbstractButton *>())
+                    if (b->isVisible() && b->text().startsWith(start))
+                        return b;
+                return nullptr;
+            };
+            QTRY_VERIFY_WITH_TIMEOUT(button("Floppy: empty") && button("CD: empty"), 10000);
+            QTRY_VERIFY_WITH_TIMEOUT(light->isVisible(), 3000);
+            bool in = false, out = false;       // it asks for an address and gets one
+            QTRY_VERIFY_WITH_TIMEOUT((in |= light->lit(false), out |= light->lit(true), in && out), 30000);
+            QVERIFY(light->toolTip().contains("Received"));
+            QVERIFY(QDir(QDir::tempPath()).entryList({QFileInfo(view->socketName()).completeBaseName() + ".in"}, QDir::System).isEmpty());
+
+            auto *r = m.findChild<Runner *>();
+            QAbstractButton *was = button("Floppy");
+            r->media([&](const QList<Medium> &l) {
+                for (const Medium &d : l)
+                    if (isFloppy(d))
+                        r->insert(d, floppy.fileName());
+            });
+            QTRY_VERIFY(button("Floppy: boot disk.img"));
+            QCOMPARE(button("Floppy"), was);
+            shot(&m, "controls");
+            with<QAction>(was, "Eject")->trigger();
+            QTRY_VERIFY(button("Floppy: empty"));
+
+            const QDir pictures(tmp.path() + "/pictures");
+            button("Screenshot")->click();      // from the Screen tab
+            QTRY_COMPARE(pictures.entryList({"PC- a-b *.png"}).size(), 1);
+            m.findChild<QTabWidget *>()->setCurrentIndex(1);
+            button("Screenshot")->click();      // from lemu
+            QTRY_COMPARE(pictures.entryList({"PC- a-b *.png"}).size(), 2);
+            for (const QString &f : pictures.entryList({"*.png"})) {
+                const QImage i(pictures.filePath(f));
+                QVERIFY(i.width() >= 640 && i.height() >= 350);
+            }
+            m.findChild<QTabWidget *>()->setCurrentIndex(0);
+
+            QMenu keys;
+            bar->fillKeys(&keys);
+            QSignalSpy bad(r, &Runner::failed);
+            for (QAction *a : keys.actions())
+                if (!a->menu() && !a->isSeparator() && a->text() != "Other keys...")
+                    a->trigger();
+            QTest::qWait(600);
+            QCOMPARE(bad.size(), 0);
+            if (!qEnvironmentVariableIsSet("RW_TEST_NO_FULL")) {     // it takes the whole display
+                with<QPushButton>(&m, "Full screen")->click();
+                QTRY_VERIFY(bar->isVisible() && button("Send keys"));
+                shot(&m, "controls-full");
+                with<QPushButton>(&m, "Leave full screen")->click();
+                QTRY_VERIFY(bar->isVisible());
+            }
+            r->powerOff();
+            QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 5000);
         }
         Settings::setLibrary(before);
     }

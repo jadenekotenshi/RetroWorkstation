@@ -28,7 +28,7 @@ inspired by [AQEMU](https://github.com/tobimensch/aqemu); it shares no code with
 
 ## Status
 
-Early: version 0.4. Developed on macOS. Linux should build, and Windows has code
+Early: version 0.5. Developed on macOS. Linux should build, and Windows has code
 for it, but neither has been tried.
 
 - The built-in screen is for lemu only. IRIS, es40 and Previous open their own window,
@@ -89,6 +89,17 @@ Press and release Control and Option together (Ctrl and Alt elsewhere) to get th
 While the guest has them, all shortcuts go to it, Command-Q too. "Console" switches to
 lemu's text consoles, such as serial ports.
 
+The row above the tabs is for the running guest, also when it has a window of its own:
+
+- **CD** and **Floppy**, one button for each drive, show what is in it and have
+  Insert and Eject.
+- **Screenshot** saves a PNG in `Pictures/RetroWorkstation`.
+- **Send keys** presses combinations your keyboard lacks or your computer keeps for itself:
+  Stop-A on a Sun, Ctrl-Alt-Del on a PC, the power key of a NeXT. "Other keys" takes any,
+  such as `ctrl+alt+f2`.
+- **Network** has an arrow down for packets the guest receives and one up for those it
+  sends. Point at it for the amounts. lemu only, and not on Windows.
+
 To use lemu's own window instead, untick "Show lemu's guests inside RetroWorkstation" in
 Settings, or choose per VM under Edit > General. PC cards that draw the pointer themselves
 (ATI, Radeon, Quadro, VMware, virtio) use lemu's window unless you choose otherwise, as
@@ -119,6 +130,8 @@ has are under Edit > Emulator, where you can also add any other from its config 
 | ROMs | built in | needs yours | built in |
 | Disk images | raw, CHD | raw, qcow2 | raw |
 | Change discs | in its window, Ctrl+F12 | from RetroWorkstation | in its window, F12 |
+| Screenshot, network light | no | no | no |
+| Send keys | no | yes | no |
 | Pause, power button | no | no | no |
 | Port forwarding | yes | no | telnet only, port 42323 |
 | Turn off | at once | at once | asks in its window |

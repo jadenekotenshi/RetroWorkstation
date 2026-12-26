@@ -4,6 +4,7 @@
 // the VM again through run.json in its folder.
 #pragma once
 #include "engine.h"
+#include "traffic.h"
 #include "vm.h"
 #include <QElapsedTimer>
 #include <QJsonObject>
@@ -11,6 +12,7 @@
 #include <QTcpSocket>
 #include <QTimer>
 #include <functional>
+#include <memory>
 
 struct Medium { QString device, label, file; bool byId = false; };
 
@@ -41,6 +43,10 @@ public:
     void media(std::function<void(QList<Medium>)> done);
     void insert(const Medium &m, const QString &file, bool force = false);
     void eject(const Medium &m, bool force = false);
+    void sendKeys(const QStringList &keys);   // QEMU's names, pressed together
+    void picture(std::function<void(const QString &)> done);  // a file to read at once; empty: it could not
+    static QStringList networkNames(const QString &info);     // from "info network": all but the cards
+    const Traffic *traffic() const { return m_traffic.get(); }  // null: no network, or it cannot tell
 
 signals:
     void changed();
@@ -55,6 +61,7 @@ private:
     void ended();
     bool alive() const;
     void watch();
+    void watchNetwork();
     QString logTail() const;
 
     QString m_dir, m_socketName, m_screen, m_label = "lemu";
@@ -70,4 +77,6 @@ private:
     QElapsedTimer m_since;
     bool m_asked = false;
     QHash<int, Reply> m_replies;
+    std::unique_ptr<Traffic> m_traffic;
+    QStringList m_filters;
 };
