@@ -588,9 +588,10 @@ private slots:
             for (int i = 0; i < s->count(); ++i) {
                 names << s->itemText(i);
                 s->setCurrentIndex(i);
-                QCOMPARE(d.gigabytes(), QList<double>({73, 146, 300, 2})[i]);
+                QCOMPARE(d.gigabytes(), QList<double>({1, 2, 4.3, 9.1, 18, 36, 73, 146, 300, 2})[i]);
             }
-            QCOMPARE(names, QStringList({"73 GB", "146 GB", "300 GB", "Custom, in GB:"}));
+            QCOMPARE(names, QStringList({"1 GB", "2 GB", "4.3 GB", "9.1 GB", "18 GB", "36 GB", "73 GB", "146 GB",
+                                         "300 GB", "Custom, in GB:"}));
         }
         const auto page = [](NewVmWizard &w, const char *id) {
             w.show();
@@ -604,6 +605,12 @@ private slots:
         NewVmWizard ide;
         for (const auto &r : page(ide, "nextstep/ns33pc")->rows)
             QVERIFY(!r.size);
+        QCOMPARE(ScsiSize(9).gigabytes({}), 9.1);           // what SPARC64 suggests
+        ScsiSize list(2);
+        list.show();
+        list.showPopup();
+        shot(list.view()->window(), "scsi-list");
+        list.hidePopup();
         NewVmWizard w;
         const FilesPage::Row *disk = nullptr;
         auto *files = page(w, "iris/indigo2-irix65");
@@ -614,11 +621,15 @@ private slots:
                 r.action->setCurrentIndex(later);
         QVERIFY(disk);
         QCOMPARE(disk->gigabytes(), 2.0);
+        QVERIFY(!disk->path->isVisible());
+        shot(&w, "scsi-2");
+        disk->size->setCurrentIndex(disk->size->count() - 1);
         QVERIFY(disk->path->isVisible());
+        QCOMPARE(disk->gigabytes(), 2.0);
         shot(&w, "scsi-custom");
         disk->path->setText("4,5");
         QCOMPARE(disk->gigabytes(), 4.5);
-        disk->size->setCurrentIndex(0);
+        disk->size->setCurrentIndex(disk->size->findText("73 GB"));
         QVERIFY(!disk->path->isVisible());
         QCOMPARE(disk->gigabytes(), 73.0);
         shot(&w, "scsi-73");

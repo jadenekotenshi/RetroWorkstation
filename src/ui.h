@@ -37,11 +37,11 @@ QString createImage(const QString &qemuImg, const QString &path, const QString &
 void fillMachines(QComboBox *box, const Lemu *lemu, const QString &current);
 QString machineIn(const QComboBox *box);
 
-// 73, 146 and 300 GB, the usual later SCSI disks, or a size typed beside it.
+// The usual sizes of SCSI disks, 1 to 300 GB, or one typed beside it.
 class ScsiSize : public QComboBox {
     Q_OBJECT
 public:
-    explicit ScsiSize(QWidget *parent = nullptr);           // starts at Custom
+    explicit ScsiSize(double start, QWidget *parent = nullptr);     // at the first size from `start` up
     bool isCustom() const { return currentData().toDouble() <= 0; }
     double gigabytes(const QString &custom) const;
 };

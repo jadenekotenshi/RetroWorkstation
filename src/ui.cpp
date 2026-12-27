@@ -209,12 +209,17 @@ void fillMachines(QComboBox *box, const Lemu *lemu, const QString &current)
 
 QString machineIn(const QComboBox *box) { return box->currentData().toString(); }
 
-ScsiSize::ScsiSize(QWidget *parent) : QComboBox(parent)
+ScsiSize::ScsiSize(double start, QWidget *parent) : QComboBox(parent)
 {
-    for (int gb : {73, 146, 300})
+    int at = -1;
+    for (double gb : {1.0, 2.0, 4.3, 9.1, 18.0, 36.0, 73.0, 146.0, 300.0}) {
+        if (at < 0 && gb >= start)
+            at = count();
         addItem(tr("%1 GB").arg(gb), gb);
+    }
     addItem(tr("Custom, in GB:"), 0);
-    setCurrentIndex(count() - 1);
+    setMaxVisibleItems(count());
+    setCurrentIndex(at < 0 ? count() - 1 : at);
 }
 
 double ScsiSize::gigabytes(const QString &custom) const
@@ -240,11 +245,13 @@ NewDiskDialog::NewDiskDialog(const QString &name, bool scsi, QWidget *parent) : 
         m_format->setCurrentIndex(1);
     form->addRow(tr("File name:"), m_name);
     if (scsi) {
-        m_scsi = new ScsiSize;
+        m_scsi = new ScsiSize(gigabytesIn(m_size->currentText()));
         auto *h = new QHBoxLayout;
         h->addWidget(m_scsi);
         h->addWidget(m_size, 1);
-        connect(m_scsi, &QComboBox::currentIndexChanged, this, [this] { m_size->setEnabled(m_scsi->isCustom()); });
+        const auto update = [this] { m_size->setVisible(m_scsi->isCustom()); };
+        connect(m_scsi, &QComboBox::currentIndexChanged, this, update);
+        update();
         form->addRow(tr("Size:"), h);
     } else
         form->addRow(tr("Size in GB:"), m_size);

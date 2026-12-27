@@ -93,8 +93,8 @@ programs are. Applications and PATH are searched as well.
 
 1. **New** lists the systems. Grey ones need an emulator you don't have.
 2. Give it a name, and an installation CD if you have one.
-3. Choose its files: a new disk, or ones you have. New SCSI disks come in 73, 146 and
-   300 GB or any size you type. "Find them in a folder" fills in
+3. Choose its files: a new disk, or ones you have. New SCSI disks come in the
+   usual sizes from 1 to 300 GB, or any size you type. "Find them in a folder" fills in
    everything at once from an unpacked lemu kit. ROMs and NVRAM are copied into the
    VM's folder. Existing disks are used where they are, unless you ask for a copy.
 

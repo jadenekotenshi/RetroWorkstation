@@ -410,10 +410,14 @@ void FilesPage::initializePage()
             for (const QString &d : l->dataDirs)
                 own |= QFileInfo::exists(QDir(d).filePath(f.path));
         const Props p(w->vm.options[f.option].value);
+        // the BIOS of an AHA-1540B reaches 1 GB
+        const bool small = std::any_of(w->vm.options.begin(), w->vm.options.end(),
+                                       [](const Option &o) { return o.name == "device" && Props(o.value).type() == "aha154x"; });
+        const QString gb = small ? "1" : w->vm.arch == "sparc64" ? "9" : "2";
         ScsiSize *size = nullptr;
         if (f.role == FileRef::Disk && p.get("format") != "aaruformat") {
             if (scsi.contains(f.option))
-                size = new ScsiSize;
+                size = new ScsiSize(gb.toDouble());
             action->addItem(size ? tr("New empty disk:") : tr("New empty disk, size in GB:"), Create);
         }
         if (own)
@@ -429,10 +433,6 @@ void FilesPage::initializePage()
             action->addItem(tr("Decide later"), Later);
         if (action->count() == 2 && !Engine::replaceable(w->vm, f))
             action->setCurrentIndex(1);
-        // the BIOS of an AHA-1540B reaches 1 GB
-        const bool small = std::any_of(w->vm.options.begin(), w->vm.options.end(),
-                                       [](const Option &o) { return o.name == "device" && Props(o.value).type() == "aha154x"; });
-        const QString gb = small ? "1" : w->vm.arch == "sparc64" ? "9" : "2";
         const auto update = [action, path, pick, size, gb] {
             const int a = action->currentData().toInt();
             path->setVisible(a == Use || (a == Create && (!size || size->isCustom())));
