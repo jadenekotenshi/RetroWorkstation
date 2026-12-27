@@ -51,6 +51,10 @@ For a Mac with Apple silicon and macOS 26 or newer, there is a disk image under
 Applications. It is not notarized by Apple, so the Mac blocks it the first time: allow it
 under System Settings > Privacy & Security > Open Anyway. The emulators are not in it.
 
+For Debian 13 or newer on 64-bit ARM, there is a `.deb` in the same place. Install it with
+`sudo apt install ./retroworkstation_*.deb`. For other processors, make the package yourself as
+below. The emulators are not in it either.
+
 ## Build
 
 Needs CMake 3.21, a C++20 compiler and Qt 6.4 or newer. On macOS:
