@@ -30,7 +30,7 @@ inspired by [AQEMU](https://github.com/tobimensch/aqemu); it shares no code with
 
 Early: version 0.5. Developed on macOS. On Linux it was tried on Debian 13 and forky, both
 64-bit ARM: it builds, and on Debian 13 the screen, drive buttons, screenshots, keys and network
-light work with a PC in lemu, but no installed system has been started yet. Windows has code for it that has not been tried.
+light work with lemu's guests, and an installed Solaris 8 runs on an Ultra 2. Windows has code for it that has not been tried.
 
 - The built-in screen is for lemu only. IRIS, es40 and Previous open their own window,
   and so does lemu on Windows.
