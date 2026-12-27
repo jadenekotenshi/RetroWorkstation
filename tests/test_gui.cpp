@@ -573,6 +573,60 @@ private slots:
         with<QPushButton>(&e, "Remove card")->click();
         QCOMPARE(e.vm.options[1], (Option{"nic", "none", true}));
     }
+    // SCSI disks come in usual sizes or a typed one; IDE disks only the latter.
+    void scsiSizes() {
+        for (const bool scsi : {true, false}) {
+            NewDiskDialog d("disk1.qcow2", scsi, nullptr);
+            d.show();
+            shot(&d, scsi ? "newdisk-scsi" : "newdisk-ide");
+            QCOMPARE(d.gigabytes(), 2.0);
+            auto *s = d.findChild<ScsiSize *>();
+            QCOMPARE(s != nullptr, scsi);
+            if (!s)
+                continue;
+            QStringList names;
+            for (int i = 0; i < s->count(); ++i) {
+                names << s->itemText(i);
+                s->setCurrentIndex(i);
+                QCOMPARE(d.gigabytes(), QList<double>({73, 146, 300, 2})[i]);
+            }
+            QCOMPARE(names, QStringList({"73 GB", "146 GB", "300 GB", "Custom, in GB:"}));
+        }
+        const auto page = [](NewVmWizard &w, const char *id) {
+            w.show();
+            if (!qobject_cast<GuestPage *>(w.currentPage())->choose(id))
+                qFatal("no template %s", id);
+            w.next();
+            w.currentPage()->findChildren<QLineEdit *>().first()->setText("Sizes");
+            w.next();
+            return qobject_cast<FilesPage *>(w.currentPage());
+        };
+        NewVmWizard ide;
+        for (const auto &r : page(ide, "nextstep/ns33pc")->rows)
+            QVERIFY(!r.size);
+        NewVmWizard w;
+        const FilesPage::Row *disk = nullptr;
+        auto *files = page(w, "iris/indigo2-irix65");
+        for (const auto &r : files->rows)
+            if (r.size)
+                disk = &r;
+            else if (const int later = r.action->findData(FilesPage::Later); later >= 0)
+                r.action->setCurrentIndex(later);
+        QVERIFY(disk);
+        QCOMPARE(disk->gigabytes(), 2.0);
+        QVERIFY(disk->path->isVisible());
+        shot(&w, "scsi-custom");
+        disk->path->setText("4,5");
+        QCOMPARE(disk->gigabytes(), 4.5);
+        disk->size->setCurrentIndex(0);
+        QVERIFY(!disk->path->isVisible());
+        QCOMPARE(disk->gigabytes(), 73.0);
+        shot(&w, "scsi-73");
+        w.accept();
+        QCOMPARE(w.result(), int(QDialog::Accepted));
+        QCOMPARE(QFileInfo(w.vm.path("irix65.raw")).size(), qint64(73) << 30);
+        QVERIFY(QFile::remove(w.vm.path("irix65.raw")));
+    }
     void bootOrder() {
         Vm v;
         v.dir = tmp.path();

@@ -160,11 +160,22 @@ QStringList OptionList::arguments() const
     return out;
 }
 
-QList<DriveInfo> OptionList::drives() const
+// Machines where lemu makes a -drive without if= a SCSI disk.
+static bool scsiByDefault(const QString &arch, const QString &machine)
+{
+    static const QRegularExpression m68k("^(next|macii|q800|hp|atari-tt)"), ppc("^(40p|bebox|pseries|rs6k)"),
+        mips("^(magnum|pica61|rm200)");
+    return arch == "hppa" || arch == "ia64" || arch == "sparc" || machine == "ultra2"
+        || (arch == "m68k" && m68k.match(machine).hasMatch())
+        || (arch == "ppc" && ppc.match(machine).hasMatch()) || (arch.startsWith("mips") && mips.match(machine).hasMatch());
+}
+
+QList<DriveInfo> OptionList::drives(const QString &arch) const
 {
     QList<DriveInfo> out;
     QSet<QString> nvramIds;
     QHash<QString, int> users;
+    const bool usual = scsiByDefault(arch, Props(value("M")).type());
     for (int i = 0; i < size(); ++i) {
         const Option &o = at(i);
         const Props p(o.value);
@@ -210,6 +221,7 @@ QList<DriveInfo> OptionList::drives() const
             d.role = FileRef::Nvram;
         else if (bus == "pflash")
             d.role = FileRef::Firmware;
+        d.scsi = d.device >= 0 ? t.startsWith("scsi-") : bus == "scsi" || (bus.isEmpty() && usual);
         const Props &w = d.device < 0 ? p : dev;
         if (w.has("scsi-id"))
             d.place = "SCSI " + w.get("scsi-id");
@@ -429,6 +441,16 @@ int OptionList::addDisk(const QString &file, const QString &format)
     drive.set(like.has("unit") ? "unit" : "index", QString::number(n));
     append({"drive", drive.toString(), true});
     return size() - 1;
+}
+
+bool OptionList::nextDiskIsScsi(const QString &arch) const
+{
+    OptionList with = *this;
+    const int n = with.addDisk("new", {});
+    for (const DriveInfo &d : with.drives(arch))
+        if (n >= 0 && d.drive == n)
+            return d.scsi;
+    return false;
 }
 
 int OptionList::addCdrom(const QString &file, const OptionList &recipe)

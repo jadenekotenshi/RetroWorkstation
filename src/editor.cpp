@@ -361,7 +361,7 @@ QWidget *Editor::storagePage()
         const QString kind = Engine::readsQcow2(vm.engine) ? "disk%1.qcow2" : "disk%1.raw";
         while (QFileInfo::exists(vm.path(kind.arg(n))))
             ++n;
-        NewDiskDialog d(kind.arg(n), this);
+        NewDiskDialog d(kind.arg(n), vm.options.nextDiskIsScsi(vm.arch), this);
         if (d.exec() != QDialog::Accepted)
             return;
         const QString error = createImage(m_emus.tool("qemu-img", m_emus.find(vm.arch)), vm.path(d.fileName()),

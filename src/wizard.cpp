@@ -378,6 +378,11 @@ FilesPage::FilesPage(NewVmWizard *w) : QWizardPage(w), w(w)
     });
 }
 
+double FilesPage::Row::gigabytes() const
+{
+    return size ? size->gigabytes(path->text()) : gigabytesIn(path->text());
+}
+
 void FilesPage::initializePage()
 {
     qDeleteAll(m_box->findChildren<QWidget *>(Qt::FindDirectChildrenOnly));
@@ -387,6 +392,10 @@ void FilesPage::initializePage()
     auto *g = new QGridLayout(m_box);
     const auto l = w->vm.engine.isEmpty() ? w->lemu() : QSharedPointer<Lemu>();
     QStringList seen;
+    QSet<int> scsi;
+    for (const DriveInfo &d : w->vm.options.drives(w->vm.arch))
+        if (d.scsi)
+            scsi << d.drive;
     int r = 0;
     for (const FileRef &f : w->vm.options.files(w->vm.arch)) {
         if (!Engine::uses(w->vm, f) || seen.contains(f.path))
@@ -401,8 +410,12 @@ void FilesPage::initializePage()
             for (const QString &d : l->dataDirs)
                 own |= QFileInfo::exists(QDir(d).filePath(f.path));
         const Props p(w->vm.options[f.option].value);
-        if (f.role == FileRef::Disk && p.get("format") != "aaruformat")
-            action->addItem(tr("New empty disk, size in GB:"), Create);
+        ScsiSize *size = nullptr;
+        if (f.role == FileRef::Disk && p.get("format") != "aaruformat") {
+            if (scsi.contains(f.option))
+                size = new ScsiSize;
+            action->addItem(size ? tr("New empty disk:") : tr("New empty disk, size in GB:"), Create);
+        }
         if (own)
             action->addItem(tr("The one that comes with lemu"), Lemus);
         if (Engine::replaceable(w->vm, f))
@@ -420,9 +433,11 @@ void FilesPage::initializePage()
         const bool small = std::any_of(w->vm.options.begin(), w->vm.options.end(),
                                        [](const Option &o) { return o.name == "device" && Props(o.value).type() == "aha154x"; });
         const QString gb = small ? "1" : w->vm.arch == "sparc64" ? "9" : "2";
-        const auto update = [action, path, pick, gb] {
+        const auto update = [action, path, pick, size, gb] {
             const int a = action->currentData().toInt();
-            path->setVisible(a == Use || a == Create);
+            path->setVisible(a == Use || (a == Create && (!size || size->isCustom())));
+            if (size)
+                size->setVisible(a == Create);
             pick->setVisible(a == Use);
             if (a == Create && path->text().toDouble() <= 0)
                 path->setText(gb);
@@ -430,6 +445,8 @@ void FilesPage::initializePage()
                 path->clear();
         };
         connect(action, &QComboBox::currentIndexChanged, this, update);
+        if (size)
+            connect(size, &QComboBox::currentIndexChanged, this, update);
         connect(pick, &QPushButton::clicked, this, [this, path, role = f.role] {
             const QString s = pickFile(this, role);
             if (!s.isEmpty())
@@ -437,9 +454,13 @@ void FilesPage::initializePage()
         });
         g->addWidget(what, r, 0);
         g->addWidget(action, r, 1);
-        g->addWidget(path, r, 2);
+        auto *where = new QHBoxLayout;
+        if (size)
+            where->addWidget(size);
+        where->addWidget(path, 1);
+        g->addLayout(where, r, 2);
         g->addWidget(pick, r, 3);
-        rows << Row{f, action, path};
+        rows << Row{f, action, path, size};
         update();
         ++r;
     }
@@ -475,7 +496,7 @@ void NewVmWizard::accept()
                                      tr("Choose a file for %1, or \"Decide later\".").arg(r.ref.path));
                 return;
             }
-        } else if (r.action->currentData() == FilesPage::Create && r.path->text().replace(',', '.').toDouble() <= 0) {
+        } else if (r.action->currentData() == FilesPage::Create && r.gigabytes() <= 0) {
             QMessageBox::warning(this, tr("RetroWorkstation"), tr("Give a size in GB for %1.").arg(r.ref.path));
             return;
         }
@@ -512,7 +533,7 @@ void NewVmWizard::accept()
                 name = QFileInfo(name).completeBaseName() + ".raw";
                 v.options.setDriveFile(d, name, fmt);
             }
-            disks << NewDisk{v.path(name), fmt, QString(given).replace(',', '.').toDouble()};
+            disks << NewDisk{v.path(name), fmt, r.gigabytes()};
         } else if (a == FilesPage::Blank)
             blanks << Zeroed{v.path(r.ref.path), r.ref.blankSize};
         else if (a == FilesPage::Empty)

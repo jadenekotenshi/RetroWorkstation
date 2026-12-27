@@ -129,6 +129,20 @@ private slots:
         QCOMPARE(f["ss20-obp-2.25.bin"].role, FileRef::Firmware);
         QVERIFY(!of("jensen/osf32c").files("alpha").first().path.isEmpty());
     }
+    void scsiDisks() {
+        const auto next = [](const char *arch, OptionList o) { return o.nextDiskIsScsi(arch); };
+        QVERIFY(next("sparc", {{"M", "SS-20", true}}));
+        QVERIFY(next("sparc", {{"M", "SS-20", true}, {"drive", "file=a,if=scsi,bus=0,unit=3", true}}));
+        QVERIFY(next("ia64", {{"M", "hp-rx2660", true}, {"drive", "file=a", true}}));
+        QVERIFY(next("i386", {{"M", "pc", true}, {"drive", "file=a,if=none,id=hd0", true},
+                              {"device", "scsi-hd,scsi-id=0,drive=hd0", true}}));
+        QVERIFY(!next("i386", {{"M", "pc", true}}));
+        QVERIFY(!next("i386", {{"M", "pc", true}, {"drive", "file=a,if=ide,index=0", true}}));
+        QVERIFY(!next("sparc64", {{"M", "sun4u", true}, {"drive", "file=a,if=none,id=hd0", true},
+                                  {"device", "ide-hd,bus=ide.0,unit=0,drive=hd0", true}}));
+        QVERIFY(!next("m68k", {{"M", "lisa2", true}}));
+        QVERIFY(next("sparc64", {{"M", "ultra2", true}}));
+    }
     void addDiskCopiesTheAttachment() {
         OptionList o = of("jensen/osf32c");                 // -device scsi-hd on a named bus
         const int n = o.addDisk("new.qcow2", "qcow2");

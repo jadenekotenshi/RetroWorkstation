@@ -209,7 +209,22 @@ void fillMachines(QComboBox *box, const Lemu *lemu, const QString &current)
 
 QString machineIn(const QComboBox *box) { return box->currentData().toString(); }
 
-NewDiskDialog::NewDiskDialog(const QString &name, QWidget *parent) : QDialog(parent)
+ScsiSize::ScsiSize(QWidget *parent) : QComboBox(parent)
+{
+    for (int gb : {73, 146, 300})
+        addItem(tr("%1 GB").arg(gb), gb);
+    addItem(tr("Custom, in GB:"), 0);
+    setCurrentIndex(count() - 1);
+}
+
+double ScsiSize::gigabytes(const QString &custom) const
+{
+    return isCustom() ? gigabytesIn(custom) : currentData().toDouble();
+}
+
+double gigabytesIn(const QString &text) { return QString(text).replace(',', '.').toDouble(); }
+
+NewDiskDialog::NewDiskDialog(const QString &name, bool scsi, QWidget *parent) : QDialog(parent)
 {
     setWindowTitle(tr("New disk"));
     auto *form = new QFormLayout(this);
@@ -224,7 +239,15 @@ NewDiskDialog::NewDiskDialog(const QString &name, QWidget *parent) : QDialog(par
     if (name.endsWith(".raw"))
         m_format->setCurrentIndex(1);
     form->addRow(tr("File name:"), m_name);
-    form->addRow(tr("Size in GB:"), m_size);
+    if (scsi) {
+        m_scsi = new ScsiSize;
+        auto *h = new QHBoxLayout;
+        h->addWidget(m_scsi);
+        h->addWidget(m_size, 1);
+        connect(m_scsi, &QComboBox::currentIndexChanged, this, [this] { m_size->setEnabled(m_scsi->isCustom()); });
+        form->addRow(tr("Size:"), h);
+    } else
+        form->addRow(tr("Size in GB:"), m_size);
     form->addRow(tr("Format:"), m_format);
     auto *hint = new QLabel(tr("Many old systems cannot use more than 2 GB on one disk or partition."));
     hint->setWordWrap(true);
@@ -240,7 +263,10 @@ NewDiskDialog::NewDiskDialog(const QString &name, QWidget *parent) : QDialog(par
 
 QString NewDiskDialog::fileName() const { return m_name->text().trimmed(); }
 QString NewDiskDialog::format() const { return m_format->currentData().toString(); }
-double NewDiskDialog::gigabytes() const { return m_size->currentText().replace(',', '.').toDouble(); }
+double NewDiskDialog::gigabytes() const
+{
+    return m_scsi ? m_scsi->gigabytes(m_size->currentText()) : gigabytesIn(m_size->currentText());
+}
 
 PropertyTable::PropertyTable(QWidget *parent) : QTableWidget(0, 3, parent)
 {

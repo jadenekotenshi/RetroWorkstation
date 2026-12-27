@@ -54,11 +54,19 @@ private:
     QLabel *m_where, *m_warning;
 };
 
+class ScsiSize;
+
 class FilesPage : public QWizardPage {
     Q_OBJECT
 public:
     enum Action { Create, Use, Blank, Lemus, Empty, Later };
-    struct Row { FileRef ref; QComboBox *action; QLineEdit *path; };
+    struct Row {
+        FileRef ref;
+        QComboBox *action;
+        QLineEdit *path;                    // a file, or the size of a new disk
+        ScsiSize *size;                     // null: not a SCSI disk
+        double gigabytes() const;
+    };
     explicit FilesPage(NewVmWizard *w);
     void initializePage() override;
     void lookIn(const QString &folder);

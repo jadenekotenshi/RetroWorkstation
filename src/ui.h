@@ -3,6 +3,7 @@
 #pragma once
 #include "lemu.h"
 #include "options.h"
+#include <QComboBox>
 #include <QDialog>
 #include <QIcon>
 #include <QTableWidget>
@@ -36,15 +37,26 @@ QString createImage(const QString &qemuImg, const QString &path, const QString &
 void fillMachines(QComboBox *box, const Lemu *lemu, const QString &current);
 QString machineIn(const QComboBox *box);
 
+// 73, 146 and 300 GB, the usual later SCSI disks, or a size typed beside it.
+class ScsiSize : public QComboBox {
+    Q_OBJECT
+public:
+    explicit ScsiSize(QWidget *parent = nullptr);           // starts at Custom
+    bool isCustom() const { return currentData().toDouble() <= 0; }
+    double gigabytes(const QString &custom) const;
+};
+double gigabytesIn(const QString &text);                     // 0: not a size
+
 class NewDiskDialog : public QDialog {
     Q_OBJECT
 public:
-    NewDiskDialog(const QString &name, QWidget *parent);
+    NewDiskDialog(const QString &name, bool scsi, QWidget *parent);
     QString fileName() const;
     QString format() const;
     double gigabytes() const;
 private:
     QLineEdit *m_name;
+    ScsiSize *m_scsi = nullptr;
     QComboBox *m_size, *m_format;
 };
 

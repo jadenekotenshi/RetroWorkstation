@@ -48,6 +48,7 @@ struct DriveInfo {
     int device = -1;                      // index of the -device using it
     QString id, file, format, place;
     FileRef::Role role = FileRef::Disk;
+    bool scsi = false;
 };
 
 struct NetInfo {
@@ -69,12 +70,14 @@ public:
 
     QList<FileRef> files(const QString &arch = {}) const;
     void setFile(const FileRef &ref, const QString &path);
-    QList<DriveInfo> drives() const;
+    // The arch tells what a -drive without if= is on this machine.
+    QList<DriveInfo> drives(const QString &arch = {}) const;
     QList<NetInfo> nics() const;
 
     // New drives copy the way an existing one is attached, which is how a
     // machine's controller, drive model and block size stay right.
     int addDisk(const QString &file, const QString &format);
+    bool nextDiskIsScsi(const QString &arch) const;     // the one addDisk would add
     int addCdrom(const QString &file, const OptionList &recipe);
     int addFloppy(const QString &file, const QString &format);
     void removeDrive(const DriveInfo &d);
