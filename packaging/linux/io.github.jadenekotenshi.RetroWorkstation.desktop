@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=RetroWorkstation
+GenericName=Virtual Machines
+Comment=Run vintage workstations and their systems in lemu, IRIS, es40 and Previous
+Exec=retroworkstation
+Icon=io.github.jadenekotenshi.RetroWorkstation
+Terminal=false
+Categories=System;Emulator;
+Keywords=emulator;virtual machine;QEMU;lemu;NeXT;Sun;SGI;HP;Alpha;
+StartupWMClass=RetroWorkstation

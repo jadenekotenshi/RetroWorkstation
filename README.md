@@ -28,8 +28,9 @@ inspired by [AQEMU](https://github.com/tobimensch/aqemu); it shares no code with
 
 ## Status
 
-Early: version 0.5. Developed on macOS. Linux should build, and Windows has code
-for it, but neither has been tried.
+Early: version 0.5. Developed on macOS. On Linux it was tried on Debian 13 and forky, both
+64-bit ARM: it builds, and on Debian 13 the screen, drive buttons, screenshots, keys and network
+light work with a PC in lemu, but no installed system has been started yet. Windows has code for it that has not been tried.
 
 - The built-in screen is for lemu only. IRIS, es40 and Previous open their own window,
   and so does lemu on Windows.
@@ -67,6 +68,16 @@ disk image of it to copy to other Macs:
 The disk image is in `build-app`. It runs on the kind of Mac it was made on (Apple silicon or
 Intel), with the macOS that the script names at its end or newer. The licences and sources of
 the libraries inside are listed in the app, under `Contents/Resources/licenses`.
+
+On Debian 13 or newer:
+
+    sudo apt install --no-install-recommends build-essential cmake qt6-base-dev
+    tools/deb.sh
+    sudo apt install ./build-deb/retroworkstation_*.deb
+
+This adds RetroWorkstation to the menu, and `retroworkstation` as a command. The package fits
+the Debian it was made on and newer ones. Without a package, use the two `cmake` lines
+for macOS, without `-G Ninja` and the Homebrew path, and start `build/retroworkstation`.
 
 Then open Settings and add the folder of your lemu: its source or build folder, or
 an unpacked kit, or the folder those are in. With several lemus, a VM uses the first one

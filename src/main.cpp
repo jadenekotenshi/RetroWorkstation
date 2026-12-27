@@ -21,7 +21,10 @@ int main(int argc, char **argv)
             path << p;
     qputenv("PATH", path.join(':'));
 #else
-    app.setWindowIcon(archIcon("sparc")); // the Mac app has its own icon
+    // The Mac app has its own icon. On Linux it is there once installed.
+    const QString id = "io.github.jadenekotenshi.RetroWorkstation";
+    app.setDesktopFileName(id);
+    app.setWindowIcon(QIcon::fromTheme(id, archIcon("sparc")));
 #endif
     // Each VM's control socket has room for one RetroWorkstation.
     const QString data = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
