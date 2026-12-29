@@ -579,7 +579,7 @@ void NewVmWizard::accept()
                 return tr("Cannot write %1: %2").arg(b.path, f.errorString());
         }
         for (const NewDisk &d : disks)
-            if (const QString e = createImage(img, d.path, d.format, d.gb); !e.isEmpty())
+            if (const QString e = createImage(img, d.path, d.format, diskBytes(d.gb)); !e.isEmpty())
                 return e;
         return {};
     });

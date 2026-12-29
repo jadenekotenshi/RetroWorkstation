@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Against real lemu binaries. RW_TEST_LEMU: folders, separated by ':'.
+#include "exchange.h"
 #include "lemu.h"
 #include "runner.h"
 #include <QDir>
@@ -151,6 +152,88 @@ private slots:
         r.powerOff();
         QTRY_COMPARE(r.state(), Runner::Stopped);
         QCOMPARE(failed.count(), 0);
+    }
+    // Out with the emulator, in again, and it runs from there.
+    void takesTheEmulatorAlong() {
+        const QString lemu = emus.find("i386");
+        if (lemu.isEmpty())
+            QSKIP("no lemu for i386");
+        QTemporaryDir tmp;
+        Vm v;
+        v.dir = tmp.path() + "/lib/pc";
+        v.name = "PC";
+        v.arch = "i386";
+        v.options = {{"M", "pc", true}, {"m", "64", true}, {"nic", "none", true}, {"audio", "none", true}, {"display", "none", true},
+                     {"drive", "file=top.qcow2,if=ide,format=qcow2", true}};
+        QVERIFY(v.save());
+        const QString img = emus.tool("qemu-img", lemu);
+        QCOMPARE(createImage(img, v.path("base.qcow2"), "qcow2", 64 << 20), "");
+        QCOMPARE(QProcess::execute(img, {"create", "-q", "-f", "qcow2", "-b", "base.qcow2", "-F", "qcow2", v.path("top.qcow2")}), 0);
+        QVERIFY(needsOtherFiles(v.path("top.qcow2")) && !needsOtherFiles(v.path("base.qcow2")));
+        QCOMPARE(diskCapacity(v.path("top.qcow2")), qint64(64 << 20));
+        ExportPlan plan;
+        QString e, folder;
+        QVERIFY2(planExport(v, {true, false, true, true}, emus, &plan, &e), qPrintable(e));
+        Progress p, q;
+        const QString file = tmp.path() + "/pc.tar.zst";
+        QVERIFY2(writeExport(plan, file, &p, &e), qPrintable(e));
+        qInfo() << plan.emulator.size() << "emulator files," << plan.bytes << "->" << QFileInfo(file).size() << "bytes";
+        if (const QString keep = qEnvironmentVariable("RW_TEST_KEEP"); !keep.isEmpty())
+            QVERIFY(QFile::copy(file, keep + "/pc.tar.zst"));
+        ImportPlan in;
+        QVERIFY2(readExport(file, &in, &e), qPrintable(e));
+        QVERIFY(in.canUseEmulator);
+        in.useEmulator = true;
+        QVERIFY2(importExport(in, tmp.path() + "/other place", &q, &folder, &e), qPrintable(e));
+        Vm n;
+        QVERIFY2(n.load(folder, &e), qPrintable(e));
+        QVERIFY(!needsOtherFiles(n.path("top.qcow2")));
+        const QString program = Engine::program(n, Emulators());
+        QVERIFY2(program.startsWith(folder + "/emulator/"), qPrintable(program));
+        const auto l = Lemu::probe(program, &e);
+        QVERIFY2(l && l->machines.size() > 5, qPrintable(e));
+        Runner r(n.dir);
+        connect(&r, &Runner::failed, this, [&](const QString &text) { e = text; });
+        QVERIFY2(start(r, n, program, l->launchArgs, &e), qPrintable(e));
+        QTRY_VERIFY_WITH_TIMEOUT(r.state() == Runner::Running || !e.isEmpty(), 10000);
+        QVERIFY2(e.isEmpty(), qPrintable(e));
+        r.powerOff();
+        QTRY_COMPARE_WITH_TIMEOUT(r.state(), Runner::Stopped, 5000);
+    }
+    // RW_TEST_LIBRARY: a library, which is only read. RW_TEST_EXPORT: a VM in it to take
+    // through a file and start; RW_TEST_KEEP: where to leave the copy.
+    void exportsRealVms() {
+        const QString lib = qEnvironmentVariable("RW_TEST_LIBRARY"), one = qEnvironmentVariable("RW_TEST_EXPORT");
+        if (lib.isEmpty())
+            QSKIP("RW_TEST_LIBRARY is not set");
+        for (const Vm &v : loadLibrary(lib)) {
+            ExportPlan plan;
+            QString e;
+            const bool ok = planExport(v, {true, true, true, true}, emus, &plan, &e);
+            qInfo().noquote() << v.name << (ok ? QString::number(plan.bytes >> 20) + " MB" : e);
+            QSet<QString> names;
+            for (const ExchangeFile &f : plan.files) {
+                qInfo().noquote() << "   " << roleName(f.role) << f.name << (f.included ? "" : "left out") << (f.flatten ? "flattened" : "");
+                names << f.name;
+            }
+            for (const FileRef &f : plan.vm.options.files(v.arch))
+                QVERIFY2(QDir::isRelativePath(f.path) && !f.path.contains(".."), qPrintable(v.name + ' ' + f.path));
+            if (!ok || QFileInfo(v.dir).fileName() != one)
+                continue;
+            Progress p, q;
+            QTemporaryDir tmp;
+            const QString file = tmp.path() + "/vm.tar.zst", to = qEnvironmentVariable("RW_TEST_KEEP", tmp.path());
+            QString folder;
+            QVERIFY2(writeExport(plan, file, &p, &e), qPrintable(e));
+            ImportPlan in;
+            QVERIFY2(readExport(file, &in, &e), qPrintable(e));
+            in.useEmulator = true;
+            QVERIFY2(importExport(in, to, &q, &folder, &e), qPrintable(e));
+            Vm n;
+            QVERIFY2(n.load(folder, &e), qPrintable(e));
+            qInfo().noquote() << "file:" << (QFileInfo(file).size() >> 20) << "MB, now in" << folder;
+            QVERIFY(n.missing().isEmpty());
+        }
     }
     void saysWhyItCannotStart() {
         const QString b = emus.find("hppa");

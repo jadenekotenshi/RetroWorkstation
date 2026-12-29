@@ -20,6 +20,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QThread>
+#include <QTimer>
 
 QString Settings::library()
 {
@@ -31,8 +32,13 @@ QString Settings::pictures()
 {
     return QSettings().value("pictures", QStandardPaths::writableLocation(QStandardPaths::PicturesLocation) + "/RetroWorkstation").toString();
 }
-bool Settings::screenInApp() { return QSettings().value("screenInApp", true).toBool(); }
-void Settings::setScreenInApp(bool on) { QSettings().setValue("screenInApp", on); }
+QString Settings::screenPlace()
+{
+    const QSettings s;                          // until 0.6 it was one or the other
+    const QString p = s.value("screenPlace", s.value("screenInApp", true).toBool() ? "app" : "window").toString();
+    return p == "own" || p == "window" ? p : "app";
+}
+void Settings::setScreenPlace(const QString &place) { QSettings().setValue("screenPlace", place); }
 void Settings::setFolders(const QStringList &f) { QSettings().setValue("lemuFolders", f); }
 
 QIcon archIcon(const QString &arch)
@@ -118,6 +124,38 @@ bool runBusy(QWidget *parent, const QString &text, const std::function<QString()
     return error.isEmpty();
 }
 
+bool runLong(QWidget *parent, const QString &text, const std::function<bool(Progress *, QString *)> &work)
+{
+    QProgressDialog box(text, QObject::tr("Cancel"), 0, 1000, parent);
+    box.setWindowModality(Qt::WindowModal);
+    box.setMinimumDuration(400);
+    box.setAutoReset(false);
+    box.setAutoClose(false);
+    Progress progress;
+    QString error;
+    bool ok = false;
+    QEventLoop loop;
+    QTimer timer;
+    QObject::connect(&timer, &QTimer::timeout, &box, [&] {
+        if (!progress.stop)
+            box.setValue(progress.total > 0 ? int(qMin<double>(999, 1000.0 * double(progress.done) / double(progress.total))) : 0);
+    });
+    QObject::connect(&box, &QProgressDialog::canceled, &box, [&] { progress.stop = true; });
+    QThread *t = QThread::create([&] { ok = work(&progress, &error); });
+    QObject::connect(t, &QThread::finished, &loop, &QEventLoop::quit);
+    box.setValue(0);
+    timer.start(100);
+    t->start();
+    loop.exec();
+    t->wait();
+    delete t;
+    timer.stop();
+    box.reset();
+    if (!ok && !progress.stop)
+        QMessageBox::warning(parent, QObject::tr("RetroWorkstation"), error);
+    return ok;
+}
+
 bool convertDisks(QWidget *parent, Vm &vm, const Emulators &emus)
 {
     const QList<DriveInfo> l = Engine::toConvert(vm);
@@ -144,6 +182,7 @@ bool convertDisks(QWidget *parent, Vm &vm, const Emulators &emus)
             for (int n = 2; QFileInfo::exists(vm.path(to)); ++n)
                 to = QString("%1-%2.raw").arg(base).arg(n);
             QProcess p;
+            p.setProcessEnvironment(emulatorEnvironment(img));
             p.setProcessChannelMode(QProcess::MergedChannels);
             p.start(img, {"convert", "-O", "raw", vm.path(d.file), vm.path(to)});
             if (!p.waitForFinished(-1) || p.exitCode()) {
@@ -162,30 +201,6 @@ bool convertDisks(QWidget *parent, Vm &vm, const Emulators &emus)
     for (const auto &m : made)
         vm.options.setDriveFile(m.first, m.second, "raw");
     return true;
-}
-
-QString createImage(const QString &qemuImg, const QString &path, const QString &format, double gigabytes)
-{
-    if (format == "raw" && qemuImg.isEmpty()) {
-        QFile f(path);
-        if (QFileInfo::exists(path))
-            return QObject::tr("%1 is already there.").arg(path);
-        QDir().mkpath(QFileInfo(path).path());
-        if (!f.open(QIODevice::WriteOnly) || !f.resize(qint64(gigabytes * 1024) * 1024 * 1024))
-            return path + ": " + f.errorString();
-        return {};
-    }
-    if (qemuImg.isEmpty())
-        return QObject::tr("Cannot make a disk: qemu-img was not found. Add its folder in Settings.");
-    if (QFileInfo::exists(path))
-        return QObject::tr("%1 is already there.").arg(path);
-    QDir().mkpath(QFileInfo(path).path());
-    QProcess p;
-    p.setProcessChannelMode(QProcess::MergedChannels);
-    p.start(qemuImg, {"create", "-q", "-f", format, path, QString::number(qint64(gigabytes * 1024)) + "M"});
-    if (!p.waitForFinished(60000))
-        return p.errorString();
-    return p.exitCode() == 0 ? QString() : QString::fromLocal8Bit(p.readAll()).trimmed();
 }
 
 void fillMachines(QComboBox *box, const Lemu *lemu, const QString &current)

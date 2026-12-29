@@ -13,9 +13,10 @@ class QStackedWidget;
 class QTabWidget;
 class QTextBrowser;
 class QToolBar;
-class QHBoxLayout;
 class QVBoxLayout;
 class GuestBar;
+class GuestWindow;
+class ScreenPanel;
 class ScreenView;
 
 class MainWindow : public QMainWindow {
@@ -31,18 +32,25 @@ private:
     void showScreen();
     void fitScreen();
     void setFull(bool on);
-    void screenHint();
     void updateItem(const QString &dir);
     void newVm();
     void importScripts();
     void editVm();
     void viewVm();
     void startVm();
-    void powerOff();
+    void importVm();
+    void exportVm();
+    void pause(const QString &dir);
+    void reset(const Vm &v, QWidget *parent);
+    void powerOff(const Vm v, QWidget *parent);
+    void syncWindow(const QString &dir);
+    void undock(const QString &dir, bool own);     // false: back into the Screen tab
+    void raiseWindow(const QString &dir);
     void trashVm();
     void fillMedia();
-    void takePicture();
-    void savePicture(const QString &name, const QImage &image);
+    void takePicture(GuestWindow *window = nullptr);
+    void savePicture(const QString &name, const QImage &image, GuestWindow *window);
+    void saved(const QString &path);
     void openSettings();
     Vm *current();
     Runner *runner(const QString &dir);
@@ -58,13 +66,14 @@ private:
     QPlainTextEdit *m_notes, *m_log;
     QMenu *m_media;
     QToolBar *m_bar;
-    QWidget *m_screenPage;
+    ScreenPanel *m_screenPage;
+    QHash<QString, GuestWindow *> m_windows;  // by VM folder
+    QHash<QString, bool> m_own;           // moved by hand, until the VM ends
     ScreenView *m_screen;
-    QLabel *m_hint, *m_saved;
+    QLabel *m_saved;
     GuestBar *m_guest;
     QVBoxLayout *m_detail;
-    QHBoxLayout *m_screenRow;
     QPushButton *m_full;
     bool m_fit = false;                   // size the window to the guest once
-    QAction *m_start, *m_pause, *m_button, *m_reset, *m_off, *m_edit, *m_open, *m_trash, *m_mediaAction, *m_shot, *m_keysAction;
+    QAction *m_start, *m_pause, *m_button, *m_reset, *m_off, *m_edit, *m_export, *m_undock, *m_open, *m_trash, *m_mediaAction, *m_shot, *m_keysAction;
 };

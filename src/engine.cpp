@@ -581,9 +581,10 @@ QString Engine::find(const QString &e, const Emulators &emus)
 
 QString Engine::program(const Vm &vm, const Emulators &emus)
 {
+    // relative ones came with the VM
     if (vm.engine.isEmpty())
-        return vm.emulator.isEmpty() ? emus.find(vm.arch, vm.machine()) : vm.emulator;
-    return vm.engineProgram.isEmpty() ? find(vm.engine, emus) : vm.engineProgram;
+        return vm.emulator.isEmpty() ? emus.find(vm.arch, vm.machine()) : vm.path(vm.emulator);
+    return vm.engineProgram.isEmpty() ? find(vm.engine, emus) : vm.path(vm.engineProgram);
 }
 
 QString Engine::version(const QString &e, const QString &program)
@@ -594,6 +595,7 @@ QString Engine::version(const QString &e, const QString &program)
         return f.open(QIODevice::ReadOnly) ? re.match(QString::fromUtf8(f.readAll())).captured(1) : QString();
     }
     QProcess p;
+    p.setProcessEnvironment(emulatorEnvironment(program));
     p.start(program, {"--version"});
     if (!p.waitForFinished(3000)) {
         p.kill();

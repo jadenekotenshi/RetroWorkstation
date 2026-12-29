@@ -3,11 +3,16 @@
 #include "runner.h"
 #include "traffic.h"
 #include "engine.h"
+#include "exchange.h"
 #include "import.h"
 #include "vm.h"
 #include <QDir>
 #include <QElapsedTimer>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QProcess>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -385,6 +390,189 @@ exec sudo -E ./qemu-system-m68k -L fw -name "Cube,, mine" -M next-cube \
         QStringList errors;
         QCOMPARE(loadLibrary(tmp.path(), &errors).size(), 1);
         QCOMPARE(errors.size(), 1);
+    }
+    static bool put(const QString &path, const QByteArray &data) {
+        QDir().mkpath(QFileInfo(path).path());
+        QFile f(path);
+        return f.open(QIODevice::WriteOnly) && f.write(data) == data.size();
+    }
+    static QByteArray get(const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("(none)");
+    }
+    void archive() {
+        QTemporaryDir tmp;
+        QHash<QString, QByteArray> files{{"empty", {}}, {"a/one", "1"}, {"a/block", QByteArray(512, 'b')},
+            {"a/" + QString(150, 'n'), "long name"}, {QString::fromUtf8("a/Grüße 日本"), "utf-8"},
+            {"disk", QByteArray(3 << 20, '\0') + "x" + QByteArray((2 << 20) + 7, '\0')}};
+        const QString path = tmp.path() + "/t.tar.zst";
+        Progress p;
+        {
+            ArchiveWriter w(path, &p);
+            for (auto i = files.cbegin(); i != files.cend(); ++i) {
+                QVERIFY(put(tmp.path() + "/in/" + i.key(), i.value()));
+                QVERIFY2(w.add(i.key(), tmp.path() + "/in/" + i.key(), i.key() == "a/one"), qPrintable(w.error));
+            }
+            QVERIFY(w.addLink("a/link", "one") && w.finish());
+        }
+        ArchiveReader r(path, &p);
+        int n = 0;
+        while (r.next()) {
+            if (r.type == ArchiveReader::Link) {
+                QCOMPARE(r.name + r.target, "a/linkone");
+                continue;
+            }
+            ++n;
+            QVERIFY(files.contains(r.name));
+            QCOMPARE(r.executable, r.name == "a/one");
+            if (r.name == "a/block")
+                continue;                       // skipped ones must not upset the next
+            QVERIFY2(r.extract(tmp.path() + "/out/" + r.name), qPrintable(r.error));
+            QVERIFY(get(tmp.path() + "/out/" + r.name) == files[r.name]);
+        }
+        QVERIFY2(r.error.isEmpty(), qPrintable(r.error));
+        QCOMPARE(n, files.size());
+        // others' tools read it
+        const QString zstd = QStandardPaths::findExecutable("zstd");
+        if (!zstd.isEmpty()) {
+            QDir().mkpath(tmp.path() + "/tar");
+            QCOMPARE(QProcess::execute("sh", {"-c", "\"$0\" -dc \"$1\" | tar -xf - -C \"$2\"", zstd, path, tmp.path() + "/tar"}), 0);
+            for (auto i = files.cbegin(); i != files.cend(); ++i)
+                QVERIFY2(get(tmp.path() + "/tar/" + i.key()) == i.value(), qPrintable(i.key()));
+        }
+        // cut short or altered
+        const QByteArray whole = get(path);
+        for (const QByteArray &bad : {whole.left(whole.size() / 2), whole.left(whole.size() - 30), QByteArray("hello"), QByteArray()}) {
+            QVERIFY(put(tmp.path() + "/bad", bad));
+            ArchiveReader b(tmp.path() + "/bad", &p);
+            while (b.next()) {}
+            QVERIFY(!b.error.isEmpty() || bad.size() == whole.size() - 30);
+        }
+    }
+    void exchange() {
+        QTemporaryDir tmp;
+        const QString lib = tmp.path() + "/lib", away = tmp.path() + "/away", file = tmp.path() + "/x.rwvm.tar.zst";
+        Vm v;
+        v.dir = lib + "/mine";
+        v.name = "My VM";
+        v.arch = "sparc";
+        v.notes = "n";
+        v.options = {{"M", "SS-20", true}, {"L", away, true}, {"bios", "ss20.bin", true},
+                     {"drive", "if=none,id=a,format=raw,file=disk.raw", true}, {"device", "scsi-hd,drive=a", true},
+                     {"drive", "if=none,id=b,format=raw,file=" + away + "/disk.raw", true}, {"device", "scsi-hd,drive=b", true},
+                     {"drive", "if=none,id=c,media=cdrom,format=raw,file=" + away + "/cd.iso", true}, {"device", "scsi-cd,drive=c", true}};
+        QVERIFY(put(v.path("disk.raw"), QByteArray(1 << 20, 'i')) && put(away + "/disk.raw", QByteArray(2 << 20, 'o'))
+                && put(away + "/cd.iso", "cd") && put(away + "/ss20.bin", "rom") && v.save());
+        const QByteArray before = get(v.path("vm.json"));
+        ExportPlan plan;
+        QString e;
+        const auto out = [&](const ExportOptions &o) {
+            Progress p;
+            return planExport(v, o, Emulators(), &plan, &e) && writeExport(plan, file, &p, &e);
+        };
+        const auto in = [&](std::function<void(ImportPlan *)> change = {}) -> Vm {
+            ImportPlan i;
+            Progress p;
+            QString folder;
+            Vm n;
+            if (!readExport(file, &i, &e))
+                return n;
+            if (change)
+                change(&i);
+            if (importExport(i, tmp.path() + "/new", &p, &folder, &e))
+                n.load(folder, &e);
+            return n;
+        };
+        const auto files = [](const Vm &n) {
+            QStringList l;
+            for (const FileRef &f : n.options.files(n.arch))
+                l << f.path;
+            return l;
+        };
+        QVERIFY2(out({true, true, true, false}), qPrintable(e));
+        Vm n = in();
+        QVERIFY2(!n.dir.isEmpty(), qPrintable(e));
+        QCOMPARE(n.name, "My VM");
+        QCOMPARE(n.notes, "n");
+        QCOMPARE(files(n), QStringList({"disk.raw", "disk-2.raw", "cd.iso", "ss20.bin"}));
+        QVERIFY(get(n.path("disk.raw")) == QByteArray(1 << 20, 'i') && get(n.path("disk-2.raw")) == QByteArray(2 << 20, 'o'));
+        QCOMPARE(get(n.path("ss20.bin")), "rom");
+        QVERIFY(n.missing().isEmpty());
+        // without the big ones; the names and sizes are still known
+        QVERIFY2(out({false, false, false, false}), qPrintable(e));
+        QVERIFY(QFileInfo(file).size() < 4000);
+        n = in([&](ImportPlan *i) {
+            QCOMPARE(i->files.size(), 4);
+            for (auto &f : i->files) {
+                QVERIFY(!f.included && f.action == ImportPlan::Leave);
+                if (f.role == FileRef::Disk) {
+                    f.action = ImportPlan::Blank;
+                    f.blank = f.capacity;
+                } else if (f.role == FileRef::Firmware) {
+                    f.action = ImportPlan::Use;
+                    f.use = away + "/ss20.bin";
+                }
+            }
+        });
+        QVERIFY2(!n.dir.isEmpty(), qPrintable(e));
+        QCOMPARE(files(n), QStringList({"disk.raw", "disk-2.raw", "ss20.bin"}));      // and an empty CD drive
+        QCOMPARE(n.options.drives().size(), 3);
+        QVERIFY(get(n.path("disk.raw")) == QByteArray(1 << 20, '\0') && QFileInfo(n.path("disk-2.raw")).size() == 2 << 20);
+        QCOMPARE(get(n.path("ss20.bin")), "rom");
+        // another file in place of one that is in there
+        QVERIFY(out({}));
+        n = in([&](ImportPlan *i) { i->files[1].action = ImportPlan::Use; i->files[1].use = away + "/cd.iso"; });
+        QCOMPARE(files(n).value(1), QFileInfo(away + "/cd.iso").absoluteFilePath());
+        QVERIFY(!QFile::exists(n.path("disk-2.raw")));
+        QCOMPARE(get(v.path("vm.json")), before);
+        QCOMPARE(QDir(tmp.path()).entryList({"*.part", "*.disk"}, QDir::Files), QStringList());
+    }
+    // What a file from a stranger might try.
+    void hostileExchange() {
+        QTemporaryDir tmp;
+        const QString file = tmp.path() + "/x.tar.zst", lib = tmp.path() + "/deep/lib";
+        const auto make = [&](const QByteArray &options, const QString &named, const std::function<void(ArchiveWriter &)> &more = {}) {
+            Progress p;
+            ArchiveWriter w(file, &p);
+            const QJsonObject o{{"version", 1}, {"files", QJsonArray{QJsonObject{{"name", named}, {"role", "disk"}, {"included", true}, {"size", 1}}}},
+                                {"emulator", QJsonObject{{"program", "emulator/e"}, {"platform", thisPlatform()}}}};
+            w.add("t/retroworkstation-export.json", QJsonDocument(o).toJson());
+            w.add("t/vm.json", R"({"version":1,"name":"x","arch":"i386","emulator":"/bin/sh","options":)" + options + "}");
+            if (more)
+                more(w);
+            return w.finish();
+        };
+        ImportPlan plan;
+        QString e, folder;
+        const QByteArray good = R"([["hda","d.img"]])";
+        QVERIFY(make(good, "d.img"));
+        QVERIFY2(readExport(file, &plan, &e), qPrintable(e));
+        QCOMPARE(plan.vm.emulator, "emulator/e");                       // never one of this computer
+        for (const char *bad : {"../d.img", "/etc/d", "a/../../d", "vm.json", "emulator/e", "", "a\\b", "c:d"}) {
+            QVERIFY(make(good, bad));
+            QVERIFY2(!readExport(file, &plan, &e), bad);
+        }
+        for (const char *bad : {R"([["hda","/etc/passwd"]])", R"([["hda","../../x"]])", R"([["drive","if=ide,file=../x"]])"}) {
+            QVERIFY(make(bad, "d.img"));
+            QVERIFY2(!readExport(file, &plan, &e), bad);
+        }
+        const auto fails = [&](const std::function<void(ArchiveWriter &)> &more) {
+            Progress p;
+            e.clear();
+            if (!make(good, "d.img", more) || !readExport(file, &plan, &e))
+                return false;
+            plan.useEmulator = true;
+            return !importExport(plan, lib, &p, &folder, &e) && !e.isEmpty()
+                && QDir(lib).entryList(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot).isEmpty()
+                && QDir(tmp.path() + "/deep").entryList(QDir::AllEntries | QDir::NoDotAndDotDot) == QStringList{"lib"};
+        };
+        QVERIFY(fails([](ArchiveWriter &) {}));                         // listed, but not in it
+        QVERIFY(fails([](ArchiveWriter &w) { w.add("t/d.img", QByteArray("d")); w.add("t/emulator/../../../evil", QByteArray("e")); }));
+        QVERIFY(fails([](ArchiveWriter &w) { w.add("t/d.img", QByteArray("d")); w.addLink("t/emulator/l", "/etc"); }));
+        QVERIFY(fails([](ArchiveWriter &w) { w.add("t/d.img", QByteArray("d")); w.addLink("t/emulator/l", "../../.."); }));
+        QVERIFY(fails([](ArchiveWriter &w) { w.addLink("t/d.img", "/etc/passwd"); }));
+        QVERIFY(fails([](ArchiveWriter &w) { w.addLink("t/emulator/l", "sub"); w.add("t/emulator/l/x", QByteArray("e")); w.add("t/d.img", QByteArray("d")); }));
+        QVERIFY(fails([](ArchiveWriter &w) { w.add("t/d.img", QByteArray("d")); w.add("t/d.img", QByteArray("e")); }));
     }
 };
 QTEST_GUILESS_MAIN(TestCore)

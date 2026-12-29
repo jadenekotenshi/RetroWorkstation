@@ -7,6 +7,8 @@
 #include "editor.h"
 #include "importdialog.h"
 #include "import.h"
+#include "exchangedialog.h"
+#include "guestwindow.h"
 #include "mainwindow.h"
 #include "settingsdialog.h"
 #include "ui.h"
@@ -18,6 +20,7 @@
 #include <QTimer>
 #include <QProcess>
 #include <QMessageBox>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QJsonArray>
@@ -118,6 +121,47 @@ private slots:
         MainWindow m;
         m.show();
         shot(&m, "empty");
+    }
+    // VMs are dragged into another order, which stays; new ones go to the end.
+    void dragOrder() {
+        const QString before = Settings::library(), root = tmp.path() + "/order";
+        Settings::setLibrary(root);
+        const auto add = [&](const QString &n) {
+            Vm v;
+            v.dir = root + '/' + n;
+            v.name = n;
+            v.arch = "hppa";
+            QVERIFY(QDir().mkpath(v.dir) && v.save());
+        };
+        const auto names = [&] {
+            QStringList l;
+            for (const Vm &v : loadLibrary(root))
+                l << v.name;
+            return l.join(' ');
+        };
+        for (const char *n : {"a", "b", "c", "d"})
+            add(n);
+        QCOMPARE(names(), "a b c d");
+        {
+            MainWindow m;
+            m.show();
+            auto *list = m.findChild<QListWidget *>();
+            // What a drop does; off screen Qt cannot drag.
+            QCOMPARE(list->dragDropMode(), QAbstractItemView::InternalMove);
+            QVERIFY(!(list->item(0)->flags() & Qt::ItemIsDropEnabled));
+            QVERIFY(list->model()->moveRows({}, 0, 1, {}, 3));
+            QCOMPARE(names(), "b c a d");
+            QCOMPARE(list->currentItem()->text().section('\n', 0, 0), "a");
+            QVERIFY(list->model()->moveRows({}, 3, 1, {}, 0));
+            QCOMPARE(names(), "d b c a");
+            m.reload();
+            QCOMPARE(list->count(), 4);
+            QCOMPARE(list->item(0)->text().section('\n', 0, 0), "d");
+        }
+        QVERIFY(saveOrder(root, {"d", "gone", "b"}));
+        add("0");
+        QCOMPARE(names(), "d b 0 a c");
+        Settings::setLibrary(before);
     }
     // A VM of another emulator that is there and has all it needs: no lemu to ask.
     void otherEngine() {
@@ -346,20 +390,20 @@ private slots:
         Vm v;
         v.arch = "sparc";
         v.options = {{"M", "SS-20", true}, {"vga", "cg14", true}};
-        QVERIFY(v.inApp(true) && !v.inApp(false));
+        QVERIFY(v.place("app") == "app" && v.place("own") == "own" && v.place("window") == "window");
         v.display = "cocoa,show-cursor=off";
-        QVERIFY(v.inApp(true));
+        QVERIFY(v.place("app") == "app");
         v.display = "none";
-        QVERIFY(!v.inApp(true));
+        QVERIFY(v.place("app") == "window");
         v.screen = "app";
-        QVERIFY(v.inApp(false));
+        QVERIFY(v.place("window") == "app");
         v.display.clear();
         v.screen.clear();
         v.options[1].value = "radeon";
-        QVERIFY(!v.inApp(true));
+        QVERIFY(v.place("app") == "window");
         v.engine = "previous";
         v.screen = "app";
-        QVERIFY(!v.inApp(true));
+        QVERIFY(v.place("app") == "window");
     }
     // A real PC in lemu, from the window's Start to typing "quit" in its monitor.
     void screenOfRealVm() {
@@ -421,6 +465,147 @@ private slots:
         Settings::setLibrary(before);
     }
     // Drives, screenshot, keys and network of a real PC that starts from the network.
+    void separateWindow() {
+        if (Settings::emulators().find("i386").isEmpty())
+            QSKIP("no lemu for i386");
+        const QString before = Settings::library();
+        Settings::setLibrary(tmp.path() + "/windows");
+        for (const char *name : {"One", "Two"}) {
+            Vm pc;
+            pc.dir = Settings::library() + '/' + name;
+            pc.name = name;
+            pc.arch = "i386";
+            pc.screen = pc.name == "One" ? "own" : "app";
+            pc.options = {{"M", "pc", true}, {"m", "64", true}, {"nic", "user", true}, {"audio", "none", true}, {"serial", "none", true}};
+            QVERIFY(pc.save());
+        }
+        {
+            MainWindow m;
+            m.show();
+            auto *list = m.findChild<QListWidget *>();
+            auto *tab = m.findChild<ScreenView *>();
+            const auto action = [&](const QString &text) {
+                for (QAction *a : m.findChildren<QAction *>())
+                    if (a->text() == text)
+                        return a;
+                return static_cast<QAction *>(nullptr);
+            };
+            const auto window = [&]() -> GuestWindow * {
+                for (QWidget *w : QApplication::topLevelWidgets())
+                    if (auto *g = qobject_cast<GuestWindow *>(w); g && g->isVisible())
+                        return g;
+                return nullptr;
+            };
+            const auto press = [](QWidget *w, const QString &text) {
+                for (QPushButton *b : w->findChildren<QPushButton *>())
+                    if (b->text() == text && b->isEnabled()) {
+                        b->click();
+                        return true;
+                    }
+                return false;
+            };
+            const auto lit = [](const ScreenView *v) {      // the BIOS has written something
+                const QImage i = v->image().scaled(64, 48);
+                for (int y = 0; y < i.height(); ++y)
+                    for (int x = 0; x < i.width(); ++x)
+                        if (i.pixel(x, y) & 0xffffff)
+                            return true;
+                return false;
+            };
+            const auto answer = [](const QString &button) {
+                QTimer::singleShot(200, [button] {
+                    if (auto *b = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+                        for (QAbstractButton *x : b->buttons())
+                            if (x->text().remove('&') == button)
+                                return x->click();
+                });
+            };
+            list->setCurrentRow(0);
+            action("Start")->trigger();
+            QTRY_VERIFY_WITH_TIMEOUT(window() && lit(window()->panel->view), 10000);
+            QPointer<GuestWindow> one = window();
+            QCOMPARE(one->windowTitle(), "One");
+            QVERIFY(!tab->isVisible());
+            list->setCurrentRow(1);             // both at once, each in its place
+            action("Start")->trigger();
+            QTRY_VERIFY_WITH_TIMEOUT(tab->isVisible() && lit(tab), 10000);
+            QVERIFY(one && one->isVisible());
+            shot(one, "window-own");
+            QTRY_VERIFY(press(one, "Pause"));
+            QTRY_VERIFY(press(one, "Resume"));
+            QVERIFY(action("Pause"));           // the other one was not touched
+            // docked by the button, out again, docked by closing
+            QVERIFY(press(one, "Back to main window"));
+            QTRY_VERIFY(!one);
+            QCOMPARE(list->currentRow(), 0);
+            QTRY_VERIFY_WITH_TIMEOUT(tab->isVisible() && lit(tab), 5000);
+            shot(&m, "window-docked");
+            QVERIFY(press(&m, "Separate window"));
+            QTRY_VERIFY(window() && !tab->isVisible());
+            one = window();
+            QTRY_VERIFY_WITH_TIMEOUT(lit(one->panel->view), 5000);
+            one->panel->full->setChecked(true);
+            QVERIFY(one->isFullScreen());
+            QTRY_VERIFY(lit(one->panel->view));
+            QTest::qWait(200);
+            shot(one, "window-full");
+            one->panel->full->setChecked(false);
+            one->close();
+            QTRY_VERIFY(!one && tab->isVisible());
+            action("Show in a separate window")->trigger();
+            one = window();
+            QVERIFY(one);
+            answer("Turn off");
+            QVERIFY(press(one, "Turn off..."));
+            QTRY_VERIFY_WITH_TIMEOUT(!one && action("Start")->isEnabled(), 8000);
+            list->setCurrentRow(1);
+            answer("Turn off");
+            action("Turn off...")->trigger();
+            QTRY_VERIFY_WITH_TIMEOUT(action("Start")->isEnabled(), 8000);
+        }
+        Settings::setLibrary(before);
+    }
+    void exportAndImport() {
+        const QString before = Settings::library();
+        Settings::setLibrary(tmp.path() + "/exchange");
+        Vm v;
+        v.dir = Settings::library() + "/sun";
+        v.name = "Sun";
+        v.arch = "sparc";
+        v.options = {{"M", "SS-5", true}, {"drive", "file=sun.raw,if=scsi,format=raw", true}, {"drive", "file=/none/cd.iso,if=scsi,media=cdrom,format=raw", true}};
+        QVERIFY(v.save());
+        QFile disk(v.path("sun.raw"));
+        QVERIFY(disk.open(QIODevice::WriteOnly) && disk.write("x") && disk.resize(5000 * 512));
+        disk.close();
+        const QString file = tmp.path() + "/sun.tar.zst";
+        {
+            ExportDialog d(v);
+            d.show();
+            shot(&d, "export");
+            QVERIFY(d.disks->isChecked() && !d.media->isEnabled() && !d.emulator->isChecked());
+            d.disks->setChecked(false);
+            QVERIFY(d.exportTo(file));
+        }
+        ImportPlan plan;
+        QString e;
+        QVERIFY2(readExport(file, &plan, &e), qPrintable(e));
+        ImportVmDialog d(plan);
+        d.show();
+        QCOMPARE(d.rows.size(), 2);
+        QCOMPARE(d.rows[0].action->currentText(), "New blank disk, size in GB:");      // offered first
+        QCOMPARE(d.rows[1].action->currentText(), "Leave the drive empty");
+        QVERIFY(!d.emulator->isVisible());
+        shot(&d, "import-vm");
+        d.name->setText("Sun again");
+        d.accept();
+        QCOMPARE(d.result(), int(QDialog::Accepted));
+        Vm n;
+        QVERIFY(n.load(d.made));
+        QCOMPARE(n.name, "Sun again");
+        QCOMPARE(QFileInfo(n.path("sun.raw")).size(), 5000 * 512);
+        QVERIFY(n.missing().isEmpty());
+        Settings::setLibrary(before);
+    }
     void guestControls() {
         if (Settings::emulators().find("i386").isEmpty())
             QSKIP("no lemu for i386");

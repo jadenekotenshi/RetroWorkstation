@@ -4,7 +4,7 @@
 #include "ui.h"
 #include "vm.h"
 #include <QApplication>
-#include <QCheckBox>
+#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
@@ -52,13 +52,22 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent)
     m_found->setHeaderLabels({tr("Architecture"), tr("Machines"), tr("Version"), tr("Program")});
     m_found->setRootIsDecorated(false);
     v->addWidget(m_found, 1);
-    m_screen = new QCheckBox(tr("Show lemu's guests inside RetroWorkstation"));
+    m_screen = new QComboBox;
+    m_screen->addItem(tr("Inside the main window"), "app");
+    m_screen->addItem(tr("In a separate RetroWorkstation window"), "own");
+    m_screen->addItem(tr("In lemu's own window"), "window");
     m_screen->setToolTip(tr("Each VM can choose for itself, with Edit. Takes effect at the next start."));
-    m_screen->setChecked(Settings::screenInApp());
+    m_screen->setCurrentIndex(m_screen->findData(Settings::screenPlace()));
+    auto *sh = new QHBoxLayout;
+    auto *label = new QLabel(tr("Show lemu's guests:"));
+    sh->addWidget(label);
+    sh->addWidget(m_screen);
+    sh->addStretch();
 #ifdef Q_OS_WIN
+    label->hide();
     m_screen->hide();
 #endif
-    v->addWidget(m_screen);
+    v->addLayout(sh);
     auto *b = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     v->addWidget(b);
     connect(b, &QDialogButtonBox::accepted, this, &SettingsDialog::accept);
@@ -141,6 +150,6 @@ void SettingsDialog::accept()
     if (!m_library->text().trimmed().isEmpty())
         Settings::setLibrary(QDir(m_library->text().trimmed()).absolutePath());
     Settings::setFolders(folders());
-    Settings::setScreenInApp(m_screen->isChecked());
+    Settings::setScreenPlace(m_screen->currentData().toString());
     QDialog::accept();
 }

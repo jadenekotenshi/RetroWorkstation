@@ -18,9 +18,30 @@ static const QString exe = ".exe";
 static const QString exe;
 #endif
 
+QProcessEnvironment emulatorEnvironment(const QString &binary)
+{
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+#ifndef Q_OS_WIN
+    QDir d(QFileInfo(binary).absolutePath());
+    if (d.path().endsWith(".app/Contents/MacOS"))
+        d.setPath(QDir::cleanPath(d.path() + "/../../.."));
+    if (QFileInfo(d.filePath(libraryFolder)).isDir()) {
+#ifdef Q_OS_MACOS
+        const QString key = "DYLD_FALLBACK_LIBRARY_PATH", usual = ":/usr/local/lib:/usr/lib";  // only for those not in their place
+#else
+        const QString key = "LD_LIBRARY_PATH", usual;
+#endif
+        const QString was = env.value(key);
+        env.insert(key, d.filePath(libraryFolder) + (was.isEmpty() ? usual : ':' + was));
+    }
+#endif
+    return env;
+}
+
 QList<QJsonObject> askQmp(const QString &binary, const QList<QJsonObject> &commands, QString *error)
 {
     QProcess p;
+    p.setProcessEnvironment(emulatorEnvironment(binary));
     p.start(binary, {"-M", "none", "-display", "none", "-monitor", "none", "-serial", "none", "-qmp", "stdio"});
     QList<QJsonObject> all = commands;
     all.prepend({{"execute", "qmp_capabilities"}});
@@ -88,6 +109,7 @@ QSharedPointer<Lemu> Lemu::probe(const QString &binary, QString *error)
     std::vector<std::unique_ptr<QProcess>> runs;
     for (const QStringList &q : questions) {
         runs.push_back(std::make_unique<QProcess>());
+        runs.back()->setProcessEnvironment(emulatorEnvironment(binary));
         runs.back()->start(binary, q);
     }
     QStringList text;
@@ -212,7 +234,7 @@ QList<Property> Lemu::deviceProperties(const QString &device)
     return cache[device];
 }
 
-static QString platformFolder()                 // as the lemu kits name it
+QString thisPlatform()
 {
 #if defined(Q_OS_MACOS)
     const QString os = "macos";
@@ -227,7 +249,7 @@ static QString platformFolder()                 // as the lemu kits name it
 
 static QStringList places(const QString &folder)
 {
-    return {folder, folder + "/build", folder + "/bin/" + platformFolder(), folder + "/bin"};
+    return {folder, folder + "/build", folder + "/bin/" + thisPlatform(), folder + "/bin"};
 }
 
 QString Emulators::tool(const QString &name, const QString &nextTo) const

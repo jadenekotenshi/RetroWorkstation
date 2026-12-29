@@ -126,7 +126,7 @@ bool Runner::start(const Launch &launch, QString *error)
     p.setStandardInputFile(QProcess::nullDevice());
     p.setStandardOutputFile(logFile(), QIODevice::Append);
     p.setStandardErrorFile(logFile(), QIODevice::Append);
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    QProcessEnvironment env = emulatorEnvironment(launch.program);
     for (auto i = launch.environment.begin(); i != launch.environment.end(); ++i)
         env.insert(i.key(), i.value());
     p.setProcessEnvironment(env);

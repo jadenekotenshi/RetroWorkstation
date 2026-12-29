@@ -4,9 +4,12 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <algorithm>
 
 static bool fail(QString *error, const QString &text)
 {
@@ -24,28 +27,28 @@ static Props readSettings(const QJsonValue &v)
     return p;
 }
 
-bool Vm::inApp(bool usually) const
+QString Vm::place(const QString &usual) const
 {
 #ifdef Q_OS_WIN
-    return false;                               // no local sockets for VNC there
+    return "window";                            // no local sockets for VNC there
 #endif
     if (!engine.isEmpty() || screen == "window")
-        return false;
-    if (screen == "app")
-        return true;
+        return "window";
+    if (!screen.isEmpty())
+        return screen == "own" ? "own" : "app";
     // Someone who set up another kind of display wants that.
     static const QRegularExpression window("^(default|cocoa|sdl|gtk)?(,|$)");
-    if (!usually || !window.match(display).hasMatch())
-        return false;
+    if (usual == "window" || !window.match(display).hasMatch())
+        return "window";
     // These cards draw the pointer themselves, and VNC does not say where it is.
     static const QRegularExpression own("^(ati|radeon|nvidia|quadro|vmware|vmsvga|virtio$|virtio-(vga|gpu)|apple-gfx)");
     for (const Option &o : options) {
         if (o.name == "nographic" || o.name == "vnc" || o.name == "display" || o.name == "spice")
-            return false;
+            return "window";
         if ((o.name == "vga" || o.name == "device") && own.match(Props(o.value).type()).hasMatch())
-            return false;
+            return "window";
     }
-    return true;
+    return usual;
 }
 
 bool Vm::useNat()
@@ -68,13 +71,18 @@ bool Vm::load(const QString &d, QString *error)
     QFile f(d + "/vm.json");
     if (!f.open(QIODevice::ReadOnly))
         return fail(error, f.fileName() + ": " + f.errorString());
-    QJsonParseError pe;
-    const QJsonObject o = QJsonDocument::fromJson(f.readAll(), &pe).object();
-    if (pe.error != QJsonParseError::NoError)
-        return fail(error, f.fileName() + ": " + pe.errorString());
-    if (o["version"].toInt() != 1)
-        return fail(error, QObject::tr("%1: made by a newer RetroWorkstation").arg(f.fileName()));
     dir = d;
+    return read(f.readAll(), f.fileName(), error);
+}
+
+bool Vm::read(const QByteArray &json, const QString &what, QString *error)
+{
+    QJsonParseError pe;
+    const QJsonObject o = QJsonDocument::fromJson(json, &pe).object();
+    if (pe.error != QJsonParseError::NoError)
+        return fail(error, what + ": " + pe.errorString());
+    if (o["version"].toInt() != 1)
+        return fail(error, QObject::tr("%1: made by a newer RetroWorkstation").arg(what));
     name = o["name"].toString();
     arch = o["arch"].toString();
     summary = o["summary"].toString();
@@ -91,15 +99,12 @@ bool Vm::load(const QString &d, QString *error)
     options = OptionList::fromJson(o["options"].toArray());
     cd = OptionList::fromJson(o["cd"].toArray());
     if (name.isEmpty() || arch.isEmpty())
-        return fail(error, QObject::tr("%1: no name or architecture").arg(f.fileName()));
+        return fail(error, QObject::tr("%1: no name or architecture").arg(what));
     return true;
 }
 
-bool Vm::save(QString *error) const
+QByteArray Vm::json() const
 {
-    if (!QDir().mkpath(dir))
-        return fail(error, QObject::tr("Cannot make the folder %1").arg(dir));
-    QSaveFile f(dir + "/vm.json");
     QJsonObject o{{"version", 1}, {"name", name}, {"arch", arch}, {"summary", summary},
                         {"notes", notes}, {"family", family}, {"template", templateId},
                         {"unixzoo", unixzoo}, {"emulator", emulator}, {"display", display},
@@ -116,7 +121,15 @@ bool Vm::save(QString *error) const
             s[i.key] = i.value;
         o["settings"] = s;
     }
-    if (!f.open(QIODevice::WriteOnly) || f.write(QJsonDocument(o).toJson()) < 0 || !f.commit())
+    return QJsonDocument(o).toJson();
+}
+
+bool Vm::save(QString *error) const
+{
+    if (!QDir().mkpath(dir))
+        return fail(error, QObject::tr("Cannot make the folder %1").arg(dir));
+    QSaveFile f(dir + "/vm.json");
+    if (!f.open(QIODevice::WriteOnly) || f.write(json()) < 0 || !f.commit())
         return fail(error, f.fileName() + ": " + f.errorString());
     return true;
 }
@@ -209,7 +222,21 @@ QList<Vm> loadLibrary(const QString &root, QStringList *errors)
         else if (errors)
             *errors << e;
     }
+    QFile f(d.filePath("order.json"));
+    if (f.open(QIODevice::ReadOnly)) {
+        QHash<QString, int> place;
+        for (const QJsonValue &v : QJsonDocument::fromJson(f.readAll()).array())
+            place.insert(v.toString(), int(place.size()));
+        const auto at = [&](const Vm &v) { return place.value(QFileInfo(v.dir).fileName(), int(place.size())); };
+        std::stable_sort(out.begin(), out.end(), [&](const Vm &a, const Vm &b) { return at(a) < at(b); });
+    }
     return out;
+}
+
+bool saveOrder(const QString &root, const QStringList &folders)
+{
+    QSaveFile f(QDir(root).filePath("order.json"));
+    return f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(QJsonArray::fromStringList(folders)).toJson()) >= 0 && f.commit();
 }
 
 QString freeFolder(const QString &root, const QString &name)

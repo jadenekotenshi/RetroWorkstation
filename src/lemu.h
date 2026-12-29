@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QProcessEnvironment>
 #include <QSharedPointer>
 #include <QStringList>
 
@@ -35,6 +36,12 @@ private:
 
 // One short-lived lemu with no machine; returns each command's answer.
 QList<QJsonObject> askQmp(const QString &binary, const QList<QJsonObject> &commands, QString *error = nullptr);
+
+QString thisPlatform();                    // eg macos-arm64, as the lemu kits name it
+// For running a program that may come from an exported VM: then the libraries
+// it needs are in this folder, near it.
+inline const QString libraryFolder = "rw-lib";
+QProcessEnvironment emulatorEnvironment(const QString &binary);
 
 class Emulators {
 public:

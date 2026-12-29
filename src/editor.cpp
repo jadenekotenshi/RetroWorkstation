@@ -131,7 +131,7 @@ void Editor::findLemu()
 {
     const QString own = vm.emulator, found = m_emus.find(vm.arch, vm.machine());
     QString error;
-    m_lemu = Lemu::probe(own.isEmpty() ? found : own, &error);
+    m_lemu = Lemu::probe(own.isEmpty() ? found : vm.path(own), &error);
     m_emulator->setPlaceholderText(found.isEmpty() ? tr("none found for %1").arg(archLabel(vm.arch)) : found);
     m_lemuNote->setText(!m_lemu ? tr("Without lemu for this architecture its choices cannot be listed. %1").arg(error)
                         : m_lemu->isLemu ? tr("lemu %1").arg(m_lemu->version)
@@ -239,7 +239,8 @@ QWidget *Editor::generalPage()
     f->addRow(tr("Clock:"), m_clock);
     m_place = new QComboBox;
     m_place->addItem(tr("As in Settings"), "");
-    m_place->addItem(tr("Inside RetroWorkstation"), "app");
+    m_place->addItem(tr("Inside the main window"), "app");
+    m_place->addItem(tr("In a separate RetroWorkstation window"), "own");
     m_place->addItem(tr("In lemu's own window"), "window");
     m_place->setCurrentIndex(qMax(0, m_place->findData(vm.screen)));
     m_place->setToolTip(tr("PC graphics cards such as Radeon, Quadro and VMware use lemu's window unless you choose otherwise: "
@@ -322,7 +323,7 @@ QWidget *Editor::generalPage()
     });
     connect(pick, &QPushButton::clicked, this, [this] {
         const QString p = QFileDialog::getOpenFileName(this, tr("lemu program for this VM"),
-                                                       QFileInfo(vm.emulator.isEmpty() ? m_emus.find(vm.arch) : vm.emulator).path());
+                                                       QFileInfo(vm.emulator.isEmpty() ? m_emus.find(vm.arch) : vm.path(vm.emulator)).path());
         if (p.isEmpty())
             return;
         vm.emulator = p;
@@ -417,7 +418,7 @@ QWidget *Editor::storagePage()
         if (d.exec() != QDialog::Accepted)
             return;
         const QString error = createImage(m_emus.tool("qemu-img", m_emus.find(vm.arch)), vm.path(d.fileName()),
-                                          d.format(), d.gigabytes());
+                                          d.format(), diskBytes(d.gigabytes()));
         if (!error.isEmpty())
             QMessageBox::warning(this, tr("RetroWorkstation"), error);
         else

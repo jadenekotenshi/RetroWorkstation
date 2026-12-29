@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Pieces the windows share.
 #pragma once
+#include "exchange.h"
 #include "lemu.h"
 #include "options.h"
 #include <QComboBox>
@@ -19,8 +20,8 @@ struct Settings {
     static Emulators emulators();
     static void setFolders(const QStringList &folders);
     static QString pictures();                  // where screenshots go
-    static bool screenInApp();
-    static void setScreenInApp(bool on);
+    static QString screenPlace();               // as Vm::place
+    static void setScreenPlace(const QString &place);
 };
 
 QIcon archIcon(const QString &arch);
@@ -29,11 +30,11 @@ QString fileFilter(FileRef::Role role);
 QString pickFile(QWidget *parent, FileRef::Role role, const QString &start = {});
 // Runs work off the interface thread behind a "please wait" box.
 bool runBusy(QWidget *parent, const QString &text, const std::function<QString()> &work);
-// Empty on success, else what qemu-img said.
+// The same with a bar and Cancel, which asks nothing and tells nothing.
+bool runLong(QWidget *parent, const QString &text, const std::function<bool(Progress *, QString *)> &work);
 // Makes raw copies of the disks the VM's emulator cannot read and uses those;
 // the originals stay. Asks first. False: not done.
 bool convertDisks(QWidget *parent, struct Vm &vm, const Emulators &emus);
-QString createImage(const QString &qemuImg, const QString &path, const QString &format, double gigabytes);
 void fillMachines(QComboBox *box, const Lemu *lemu, const QString &current);
 QString machineIn(const QComboBox *box);
 
@@ -46,6 +47,7 @@ public:
     double gigabytes(const QString &custom) const;
 };
 double gigabytesIn(const QString &text);                     // 0: not a size
+inline qint64 diskBytes(double gigabytes) { return qint64(gigabytes * 1024) << 20; }
 
 class NewDiskDialog : public QDialog {
     Q_OBJECT

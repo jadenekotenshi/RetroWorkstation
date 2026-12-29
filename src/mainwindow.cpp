@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "mainwindow.h"
 #include "editor.h"
+#include "exchangedialog.h"
 #include "guestbar.h"
+#include "guestwindow.h"
 #include "importdialog.h"
 #include "screen.h"
 #include "settingsdialog.h"
@@ -16,6 +18,8 @@
 #include <QDesktopServices>
 #include <QDateTime>
 #include <QDir>
+#include <QFileDialog>
+#include <QSettings>
 #include <QFontDatabase>
 #include <QLabel>
 #include <QListWidget>
@@ -53,6 +57,7 @@ MainWindow::MainWindow()
     m_list->setIconSize({36, 36});
     m_list->setSpacing(2);
     m_list->setContextMenuPolicy(Qt::ActionsContextMenu);
+    m_list->setDragDropMode(QAbstractItemView::InternalMove);
     m_title = new QLabel;
     QFont big = font();
     big.setPointSizeF(big.pointSizeF() * 1.5);
@@ -72,31 +77,12 @@ MainWindow::MainWindow()
     m_tabs = new QTabWidget;
     m_tabs->tabBar()->setFocusPolicy(Qt::TabFocus);
     // Added and removed by showScreen: Qt's Mac style crashes on a hidden tab.
-    m_screenPage = new QWidget(this);
+    m_screenPage = new ScreenPanel(tr("Separate window"), this);
     m_screenPage->hide();
-    auto *sv = new QVBoxLayout(m_screenPage);
-    sv->setContentsMargins(0, 0, 0, 0);
-    auto *sh = m_screenRow = new QHBoxLayout;
-    sh->setContentsMargins(6, 4, 6, 0);
-    m_hint = new QLabel;
-    m_hint->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    sh->addWidget(m_hint, 1);
-    auto *console = new QPushButton(tr("Console"));
-    auto *cm = new QMenu(console);
-    for (int n = 1; n <= 6; ++n)
-        connect(cm->addAction(n == 1 ? tr("1: Screen") : tr("Console %1").arg(n)), &QAction::triggered, this,
-                [this, n] { m_screen->showConsole(n); m_screen->setFocus(); });
-    console->setMenu(cm);
-    console->setToolTip(tr("lemu's text consoles: serial ports and its monitor, as many as the machine has"));
-    sh->addWidget(console);
-    m_full = new QPushButton(tr("Full screen"));
-    m_full->setCheckable(true);
-    sh->addWidget(m_full);
-    sv->addLayout(sh);
-    m_screen = new ScreenView;
-    sv->addWidget(m_screen, 1);
+    m_screen = m_screenPage->view;
+    m_full = m_screenPage->full;
     connect(m_full, &QPushButton::toggled, this, &MainWindow::setFull);
-    connect(m_screen, &ScreenView::capturedChanged, this, &MainWindow::screenHint);
+    connect(m_screenPage->move, &QPushButton::clicked, this, [this] { undock(current()->dir, true); });
     connect(m_screen, &ScreenView::resized, this, &MainWindow::fitScreen);
     m_tabs->addTab(m_overview, tr("Overview"));
     m_tabs->addTab(m_notes, tr("Notes"));
@@ -106,7 +92,7 @@ MainWindow::MainWindow()
     dv->addWidget(m_title);
     m_guest = new GuestBar;
     dv->addWidget(m_guest);
-    connect(m_guest, &GuestBar::screenshot, this, &MainWindow::takePicture);
+    connect(m_guest, &GuestBar::screenshot, this, [this] { takePicture(); });
     connect(m_guest, &GuestBar::aboutToAsk, m_screen, &ScreenView::release);
     dv->addWidget(m_tabs, 1);
 
@@ -147,33 +133,29 @@ MainWindow::MainWindow()
     };
     auto *fresh = act(tr("New..."), &MainWindow::newVm, QKeySequence::New);
     m_start = act(tr("Start"), &MainWindow::startVm, QKeySequence("Ctrl+R"));
-    m_pause = act(tr("Pause"), [this] {
-        Runner *r = runner(current()->dir);
-        r->state() == Runner::Paused ? r->resume() : r->pause();
-    });
+    m_pause = act(tr("Pause"), [this] { pause(current()->dir); });
     m_button = act(tr("Press power button"), [this] {
         runner(current()->dir)->powerButton();
         statusBar()->showMessage(tr("Many old systems ignore the power button: shut them down from inside first."), 8000);
     });
-    m_reset = act(tr("Reset..."), [this] {
-        if (QMessageBox::question(this, tr("Reset"), tr("Restart %1 at once? The guest gets no chance to save its disks.")
-                                  .arg(current()->name)) == QMessageBox::Yes)
-            runner(current()->dir)->reset();
-    });
-    m_off = act(tr("Turn off..."), &MainWindow::powerOff);
+    m_reset = act(tr("Reset..."), [this] { reset(*current(), this); });
+    m_off = act(tr("Turn off..."), [this] { powerOff(*current(), this); });
     m_edit = act(tr("Edit..."), &MainWindow::editVm, QKeySequence("Ctrl+E"));
     m_open = act(tr("Open its folder"), [this] { QDesktopServices::openUrl(QUrl::fromLocalFile(current()->dir)); });
     m_trash = act(tr("Move to trash..."), &MainWindow::trashVm);
     m_media = new QMenu(tr("Discs"), this);
     m_mediaAction = m_media->menuAction();
     connect(m_media, &QMenu::aboutToShow, this, &MainWindow::fillMedia);
-    m_shot = act(tr("Screenshot"), &MainWindow::takePicture, QKeySequence("Ctrl+Shift+S"));
+    m_shot = act(tr("Screenshot"), [this] { takePicture(); }, QKeySequence("Ctrl+Shift+S"));
     auto *keys = new QMenu(tr("Send keys"), this);
     m_keysAction = keys->menuAction();
     connect(keys, &QMenu::aboutToShow, this, [this, keys] {
         m_screen->release();
         m_guest->fillKeys(keys);
     });
+
+    m_undock = act(tr("Show in a separate window"), [this] { undock(current()->dir, !m_windows.contains(current()->dir)); });
+    m_export = act(tr("Export..."), &MainWindow::exportVm);
 
     bar->addAction(fresh);
     bar->addSeparator();
@@ -185,6 +167,7 @@ MainWindow::MainWindow()
 
     auto *file = menuBar()->addMenu(tr("File"));
     file->addAction(fresh);
+    file->addAction(act(tr("Import a VM..."), &MainWindow::importVm));
     file->addAction(act(tr("Import run scripts..."), &MainWindow::importScripts, QKeySequence("Ctrl+I")));
     file->addSeparator();
     auto *prefs = act(tr("Settings..."), &MainWindow::openSettings, QKeySequence::Preferences);
@@ -206,17 +189,26 @@ MainWindow::MainWindow()
     auto *machine = menuBar()->addMenu(tr("Machine"));
     machine->addActions({m_start, m_pause, m_button, m_reset, m_off});
     machine->addSeparator();
-    machine->addActions({m_mediaAction, m_keysAction, m_shot});
+    machine->addActions({m_mediaAction, m_keysAction, m_shot, m_undock});
     machine->addSeparator();
-    machine->addActions({m_edit, m_open, m_trash});
-    m_list->addActions({m_start, m_pause, m_off, m_edit, m_open, m_trash});
+    machine->addActions({m_edit, m_export, m_open, m_trash});
+    m_list->addActions({m_start, m_pause, m_off, m_undock, m_edit, m_export, m_open, m_trash});
 
     connect(make, &QPushButton::clicked, this, &MainWindow::newVm);
     connect(where, &QPushButton::clicked, this, &MainWindow::openSettings);
     connect(m_list, &QListWidget::currentItemChanged, this, &MainWindow::showCurrent);
+    connect(m_list->model(), &QAbstractItemModel::rowsMoved, this, [this] {
+        QStringList l;
+        for (int i = 0; i < m_list->count(); ++i)
+            l << QFileInfo(m_list->item(i)->data(Qt::UserRole).toString()).fileName();
+        if (!saveOrder(Settings::library(), l))
+            statusBar()->showMessage(tr("The new order could not be saved in %1").arg(Settings::library()), 8000);
+    });
     connect(m_list, &QListWidget::itemDoubleClicked, this, [this] {
         if (m_start->isEnabled())
             startVm();
+        else if (current())
+            raiseWindow(current()->dir);
     });
     connect(m_tabs, &QTabWidget::currentChanged, this, &MainWindow::showCurrent);
     m_saved = new QLabel;
@@ -276,6 +268,7 @@ void MainWindow::reload(const QString &select)
         for (const Vm &v : m_vms) {
             auto *i = new QListWidgetItem(archIcon(v.arch), v.name, m_list);
             i->setData(Qt::UserRole, v.dir);
+            i->setFlags(i->flags() & ~Qt::ItemIsDropEnabled);       // drop between VMs, not on one
             runner(v.dir);
             updateItem(v.dir);
             if (v.dir == keep)
@@ -302,6 +295,73 @@ void MainWindow::updateItem(const QString &dir)
         for (const Vm &v : m_vms)
             if (v.dir == dir && m_list->item(i)->data(Qt::UserRole).toString() == dir)
                 m_list->item(i)->setText(v.name + '\n' + stateText(m_runners.value(dir)->state()));
+    syncWindow(dir);
+}
+
+// A running guest is shown in one place: the Screen tab or a window of its own.
+void MainWindow::syncWindow(const QString &dir)
+{
+    const Vm *v = nullptr;
+    for (const Vm &x : std::as_const(m_vms))
+        if (x.dir == dir)
+            v = &x;
+    Runner *r = m_runners.value(dir);
+    if (!r || r->state() == Runner::Stopped)
+        m_own.remove(dir);
+    const bool want = v && r && !r->screenSocket().isEmpty()
+                   && m_own.value(dir, v->place(Settings::screenPlace()) == "own");
+    GuestWindow *w = m_windows.value(dir);
+    if (!want) {
+        m_windows.remove(dir);
+        if (w)
+            w->dismiss();
+        return;
+    }
+    if (w) {
+        w->update();
+        return;
+    }
+#ifdef Q_OS_MACOS
+    w = new GuestWindow(*v, r, this);           // so that it has the menu bar
+#else
+    w = new GuestWindow(*v, r);
+#endif
+    m_windows[dir] = w;
+    connect(w, &GuestWindow::dock, this, [this, dir] { undock(dir, false); });
+    connect(w, &GuestWindow::pause, this, [this, dir] { pause(dir); });
+    connect(w, &GuestWindow::reset, this, [this, w] { reset(w->vm, w); });
+    connect(w, &GuestWindow::powerOff, this, [this, w] { powerOff(w->vm, w); });
+    connect(w, &GuestWindow::screenshot, this, [this, w] { takePicture(w); });
+    w->show();
+    w->raise();
+}
+
+void MainWindow::undock(const QString &dir, bool own)
+{
+    if (runner(dir)->screenSocket().isEmpty())
+        return;
+    if (own && m_full->isChecked())
+        m_full->setChecked(false);
+    m_own[dir] = own;
+    syncWindow(dir);
+    if (own)
+        raiseWindow(dir);
+    else {
+        select(dir);
+        raise();
+        activateWindow();
+    }
+    showCurrent();
+}
+
+void MainWindow::raiseWindow(const QString &dir)
+{
+    if (GuestWindow *w = m_windows.value(dir)) {
+        if (w->isMinimized())
+            w->showNormal();
+        w->raise();
+        w->activateWindow();
+    }
 }
 
 QString MainWindow::overview(const Vm &v, Runner::State s) const
@@ -373,6 +433,9 @@ void MainWindow::showCurrent()
     m_edit->setText(on ? tr("View settings...") : tr("Edit..."));
     m_trash->setEnabled(v && !on);
     m_open->setEnabled(v);
+    m_export->setEnabled(v && !on);
+    m_undock->setEnabled(on && !runner(v->dir)->screenSocket().isEmpty());
+    m_undock->setText(v && m_windows.contains(v->dir) ? tr("Show in the main window") : tr("Show in a separate window"));
     for (QAction *a : {m_pause, m_button, m_reset, m_off, m_mediaAction, m_shot, m_keysAction})
         a->setEnabled(ready);
     Runner *r = v ? runner(v->dir) : nullptr;
@@ -414,6 +477,34 @@ void MainWindow::importScripts()
     d.exec();
     if (!d.made.isEmpty())
         reload(d.made.first());
+}
+
+void MainWindow::importVm()
+{
+    QSettings s;
+    const QString path = QFileDialog::getOpenFileName(this, tr("Import a VM"), s.value("exportFolder", QDir::homePath()).toString(),
+                                                      tr("RetroWorkstation VMs (*.tar.zst);;All files (*)"));
+    if (path.isEmpty())
+        return;
+    s.setValue("exportFolder", QFileInfo(path).absolutePath());
+    ImportPlan plan;
+    QString error;
+    if (!readExport(path, &plan, &error)) {
+        QMessageBox::warning(this, tr("Import a VM"), error);
+        return;
+    }
+    ImportVmDialog d(plan, this);
+    if (d.exec() == QDialog::Accepted)
+        reload(d.made);
+}
+
+void MainWindow::exportVm()
+{
+    if (!m_export->isEnabled())
+        return;
+    ExportDialog d(*current(), this);
+    if (d.exec() == QDialog::Accepted)
+        saved(d.written);
 }
 
 void MainWindow::editVm()
@@ -536,7 +627,8 @@ void MainWindow::startVm()
     }
     Launch launch;
     launch.vgaBios = emus.vgaBios();
-    launch.screen = v.inApp(Settings::screenInApp());
+    const QString place = v.place(Settings::screenPlace());
+    launch.screen = place != "window";
     if (launch.screen)
         v.display.clear();
     launch.options = v.options;
@@ -546,7 +638,7 @@ void MainWindow::startVm()
     }
     if (l)
         launch.args << l->launchArgs;
-    m_fit = launch.screen;
+    m_fit = place == "app";
     if (!runner(v.dir)->start(launch, &error))
         QMessageBox::warning(this, v.name, error);
     else if (launch.screen && m_tabs->indexOf(m_screenPage) >= 0)
@@ -557,12 +649,12 @@ void MainWindow::startVm()
 void MainWindow::showScreen()
 {
     const Vm *v = current();
-    const QString socket = v ? runner(v->dir)->screenSocket() : QString();
+    const QString socket = v && !m_windows.contains(v->dir) ? runner(v->dir)->screenSocket() : QString();
     const bool on = !socket.isEmpty(), was = m_tabs->indexOf(m_screenPage) >= 0;
     if (!on && m_full->isChecked())
         m_full->setChecked(false);
     m_screen->open(socket);
-    screenHint();
+    m_screenPage->hint();
     if (on == was)
         return;
     const QSignalBlocker b(m_tabs);             // we are inside showCurrent
@@ -573,18 +665,6 @@ void MainWindow::showScreen()
         m_tabs->removeTab(0);
         m_screenPage->hide();
     }
-}
-
-void MainWindow::screenHint()
-{
-#ifdef Q_OS_MACOS
-    const QString keys = tr("Control and Option");
-#else
-    const QString keys = tr("Ctrl and Alt");
-#endif
-    m_hint->setText(m_screen->captured() ? tr("Press %1 together to get keyboard and mouse back").arg(keys)
-                    : m_screen->pointerHidden() ? tr("This card's pointer cannot be shown here. Edit > General has lemu's own window")
-                    : m_screen->absolute() ? tr("Click to type in the guest") : tr("Click to use the guest's keyboard and mouse"));
 }
 
 void MainWindow::fitScreen()
@@ -606,7 +686,8 @@ void MainWindow::setFull(bool on)
     for (QWidget *w : std::initializer_list<QWidget *>{m_list, m_bar, m_title, m_tabs->tabBar(), statusBar()})
         w->setVisible(!on);
     // its row goes next to the screen's own controls, to leave the guest more room
-    on ? m_screenRow->insertWidget(1, m_guest) : m_detail->insertWidget(1, m_guest);
+    m_screenPage->move->setVisible(!on);
+    on ? m_screenPage->row->insertWidget(1, m_guest) : m_detail->insertWidget(1, m_guest);
     m_full->setText(on ? tr("Leave full screen") : tr("Full screen"));
     m_screen->setEnlarge(on);
     on ? showFullScreen() : showNormal();
@@ -633,14 +714,29 @@ void MainWindow::closeEvent(QCloseEvent *e)
             return;
         }
     }
+    for (GuestWindow *w : std::as_const(m_windows))
+        w->dismiss();
+    m_windows.clear();
     e->accept();
 }
 
-void MainWindow::powerOff()
+void MainWindow::pause(const QString &dir)
 {
-    const Vm v = *current();
+    Runner *r = runner(dir);
+    r->state() == Runner::Paused ? r->resume() : r->pause();
+}
+
+void MainWindow::reset(const Vm &v, QWidget *parent)
+{
+    if (QMessageBox::question(parent, tr("Reset"), tr("Restart %1 at once? The guest gets no chance to save its disks.").arg(v.name))
+        == QMessageBox::Yes)
+        runner(v.dir)->reset();
+}
+
+void MainWindow::powerOff(const Vm v, QWidget *parent)
+{
     QMessageBox box(QMessageBox::Warning, v.name,
-                    tr("Turn %1 off at once?").arg(v.name), QMessageBox::Cancel, this);
+                    tr("Turn %1 off at once?").arg(v.name), QMessageBox::Cancel, parent);
     box.setInformativeText(tr("This is like pulling the plug: an old Unix that is still running may damage its disk. "
                               "Shut the guest down from inside first."));
     const bool previous = v.engine == "previous";
@@ -673,6 +769,7 @@ void MainWindow::trashVm()
         QMessageBox::warning(this, v.name, tr("The folder could not be moved to the trash."));
         return;
     }
+    syncWindow(v.dir);
     delete m_runners.take(v.dir);
     reload();
 }
@@ -708,21 +805,23 @@ void MainWindow::fillMedia()
     });
 }
 
-void MainWindow::takePicture()
+void MainWindow::takePicture(GuestWindow *window)
 {
-    const Vm *v = current();
-    if (!v || !m_shot->isEnabled())
+    const Vm *v = window ? &window->vm : current();
+    if (!v || (!window && !m_shot->isEnabled()))
         return;
-    if (m_tabs->currentWidget() == m_screenPage && !m_screen->image().isNull())
-        savePicture(v->name, m_screen->image());        // what is shown, a console too
+    const QImage shown = window ? window->panel->view->image()
+                       : m_tabs->currentWidget() == m_screenPage ? m_screen->image() : QImage();
+    if (!shown.isNull())
+        savePicture(v->name, shown, window);            // what is shown, a console too
     else
-        runner(v->dir)->picture([this, self = QPointer<MainWindow>(this), name = v->name](const QString &file) {
+        runner(v->dir)->picture([this, self = QPointer<MainWindow>(this), name = v->name, w = QPointer<GuestWindow>(window)](const QString &file) {
             if (self)
-                savePicture(name, QImage(file));
+                savePicture(name, QImage(file), w);
         });
 }
 
-void MainWindow::savePicture(const QString &name, const QImage &image)
+void MainWindow::savePicture(const QString &name, const QImage &image, GuestWindow *window)
 {
     const QString folder = Settings::pictures();
     QString file = name;
@@ -732,13 +831,21 @@ void MainWindow::savePicture(const QString &name, const QImage &image)
     for (int n = 2; QFileInfo::exists(path); ++n)
         path = folder + '/' + file + QString(" (%1).png").arg(n);
     if (image.isNull() || !QDir().mkpath(folder) || !image.save(path)) {
-        QMessageBox::warning(this, tr("Screenshot"), image.isNull() ? tr("The guest has no screen to take a picture of.")
+        QMessageBox::warning(window ? static_cast<QWidget *>(window) : this, tr("Screenshot"), image.isNull() ? tr("The guest has no screen to take a picture of.")
                                                                     : tr("Cannot write %1").arg(path));
         return;
     }
+    if (window)
+        window->panel->say(tr("Saved %1").arg(QFileInfo(path).fileName()));
+    saved(path);
+}
+
+void MainWindow::saved(const QString &path)
+{
     statusBar()->clearMessage();
     m_saved->setText(tr("Saved %1. <a href=\"%2\">Open the folder</a>")
-                         .arg(QFileInfo(path).fileName().toHtmlEscaped(), QUrl::fromLocalFile(folder).toString(QUrl::FullyEncoded)));
+                         .arg(QFileInfo(path).fileName().toHtmlEscaped(),
+                              QUrl::fromLocalFile(QFileInfo(path).absolutePath()).toString(QUrl::FullyEncoded)));
     const QString now = m_saved->text();
     QTimer::singleShot(20000, this, [this, now] {
         if (m_saved->text() == now)

@@ -18,9 +18,15 @@ add_library(core STATIC
   src/engine.cpp src/engine.h
   src/traffic.cpp src/traffic.h
   src/combos.cpp src/combos.h
+  src/archive.cpp src/archive.h
+  src/exchange.cpp src/exchange.h
   src/runner.cpp src/runner.h)
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC Qt6::Core Qt6::Network)
+find_path(ZSTD_INCLUDE zstd.h REQUIRED)
+find_library(ZSTD_LIBRARY NAMES zstd zstd_static REQUIRED)
+target_include_directories(core PRIVATE ${ZSTD_INCLUDE})
+target_link_libraries(core PRIVATE ${ZSTD_LIBRARY})
 target_compile_options(core PUBLIC $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wall -Wextra>)
 
 add_library(gui STATIC
@@ -28,6 +34,8 @@ add_library(gui STATIC
   src/mainwindow.cpp src/mainwindow.h
   src/importdialog.cpp src/importdialog.h
   src/guestbar.cpp src/guestbar.h
+  src/guestwindow.cpp src/guestwindow.h
+  src/exchangedialog.cpp src/exchangedialog.h
   src/screen.cpp src/screen.h src/keymap.h
   src/wizard.cpp src/wizard.h
   src/editor.cpp src/editor.h

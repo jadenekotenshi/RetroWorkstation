@@ -17,7 +17,9 @@ RetroWorkstation sets up the machine, disks, firmware and network for it.
   network and so on edit that list, and "All options" shows all of it.
 - **Imports run scripts.** A shell script that starts lemu becomes a VM, with its
   disks left where they are.
-- **The guest's screen is in the app**, with its keyboard and mouse, for VMs in lemu.
+- **VMs travel.** Export makes one file of a VM, with its disks and even its emulator if you
+  like, and Import brings it back on this computer or another.
+- **The guest's screen is in the app**, in the main window or one of its own, for VMs in lemu.
 - **VMs outlive the window.** They keep running when RetroWorkstation is closed,
   and it finds them again when it opens.
 
@@ -57,9 +59,9 @@ below. The emulators are not in it either.
 
 ## Build
 
-Needs CMake 3.21, a C++20 compiler and Qt 6.4 or newer. On macOS:
+Needs CMake 3.21, a C++20 compiler, Qt 6.4 or newer and zstd. On macOS:
 
-    brew install cmake ninja qtbase
+    brew install cmake ninja qtbase zstd
     cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH="$(brew --prefix)"
     cmake --build build
     open build/RetroWorkstation.app
@@ -75,7 +77,7 @@ the libraries inside are listed in the app, under `Contents/Resources/licenses`.
 
 On Debian 13 or newer:
 
-    sudo apt install --no-install-recommends build-essential cmake qt6-base-dev
+    sudo apt install --no-install-recommends build-essential cmake qt6-base-dev libzstd-dev
     tools/deb.sh
     sudo apt install ./build-deb/retroworkstation_*.deb
 
@@ -99,6 +101,7 @@ programs are. Applications and PATH are searched as well.
    VM's folder. Existing disks are used where they are, unless you ask for a copy.
 
 Each VM is a folder in `~/RetroWorkstation` with `vm.json`, its files and `lemu.log`.
+Drag the VMs in the list to put them in the order you like.
 
 A running guest has a **Screen** tab. Click in it to use the guest's keyboard and mouse.
 Press and release Control and Option together (Ctrl and Alt elsewhere) to get them back.
@@ -120,8 +123,15 @@ The row above the tabs is for the running guest, also when it has a window of it
 letting you change them, with the command the VM was started with and the discs in its drives
 now. The guest can be used meanwhile.
 
-To use lemu's own window instead, untick "Show lemu's guests inside RetroWorkstation" in
-Settings, or choose per VM under Edit > General. PC cards that draw the pointer themselves
+"Show lemu's guests" in Settings chooses where they appear, and Edit > General does so for one VM:
+
+- **Inside the main window**, on the Screen tab.
+- **In a separate RetroWorkstation window**, one for each guest, with the same buttons and
+  Pause, Reset and Turn off. "Separate window" on the Screen tab and "Back to main
+  window" move a running guest between the two. So does closing its window: the guest runs on.
+- **In lemu's own window**, without these buttons. This one cannot change while the guest runs.
+
+PC cards that draw the pointer themselves
 (ATI, Radeon, Quadro, VMware, virtio) use lemu's window unless you choose otherwise, as
 their pointer cannot be shown inside. If you quit while a guest is on the Screen tab, it
 keeps running, and its screen is back when you open RetroWorkstation again.
@@ -130,6 +140,22 @@ keeps running, and its screen is back when you open RetroWorkstation again.
 each script with a stand-in for lemu that only writes down its options, so import
 only scripts you trust. "Run it with" passes settings or arguments, such as
 `NET=user -cd`.
+
+### Export and import
+
+**Machine > Export** makes a `.rwvm.tar.zst` file of a VM that is turned off: its settings and NVRAM and, as
+you choose, its disks, the discs in its drives, its ROMs and its emulator. Disks from
+other folders come along too, and one that builds on another image becomes one whole disk. The
+emulator comes with its libraries and firmware, so the VM keeps the very version it works
+with, but it then only runs on the same kind of computer. The import can still leave it out.
+
+**File > Import a VM** makes a new VM from such a file. For each disk, take the one in the
+file, make a blank one with the same name and size, or use another file. ROMs that were left
+out can be added there or later. The emulator in the file is only used if you tick it: it is
+a program, so do that only if you trust who made it.
+
+The file is a plain tar archive compressed with zstd. Its folder, unpacked into
+`~/RetroWorkstation`, is a VM too.
 
 "Turn off" pulls the plug. Shut old Unix systems down from inside first.
 
