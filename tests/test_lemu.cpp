@@ -200,6 +200,46 @@ private slots:
         r.powerOff();
         QTRY_COMPARE_WITH_TIMEOUT(r.state(), Runner::Stopped, 5000);
     }
+    // RW_TEST_IMPORT: exported files, perhaps from other machines. Those with an emulator
+    // that can run here are started with it; on Linux, the libraries it uses are listed.
+    void importsFiles() {
+        const QStringList files = qEnvironmentVariable("RW_TEST_IMPORT").split(':', Qt::SkipEmptyParts);
+        if (files.isEmpty())
+            QSKIP("RW_TEST_IMPORT is not set");
+        for (const QString &file : files) {
+            QTemporaryDir tmp;
+            ImportPlan in;
+            Progress p;
+            QString e, folder;
+            QVERIFY2(readExport(file, &in, &e), qPrintable(e));
+            in.useEmulator = in.canUseEmulator;
+            QVERIFY2(importExport(in, tmp.path() + "/lib", &p, &folder, &e), qPrintable(e));
+            Vm v;
+            QVERIFY2(v.load(folder, &e), qPrintable(e));
+            for (const FileRef &f : v.options.files(v.arch))
+                QVERIFY2(QFileInfo::exists(v.path(f.path)), qPrintable(f.path));
+            const QString program = Engine::program(v, emus);
+            qInfo().noquote() << QFileInfo(file).fileName() << v.name << (in.canUseEmulator ? "runs " + program : "has no emulator for here");
+            if (!in.canUseEmulator)
+                continue;
+            QVERIFY2(program.startsWith(folder + "/emulator/"), qPrintable(program));
+            const auto l = Lemu::probe(program, &e);
+            QVERIFY2(l, qPrintable(e));
+            Runner r(v.dir);
+            connect(&r, &Runner::failed, this, [&](const QString &text) { e = text; });
+            QVERIFY2(start(r, v, program, l->launchArgs, &e), qPrintable(e));
+            QTRY_VERIFY_WITH_TIMEOUT(r.state() == Runner::Running || !e.isEmpty(), 10000);
+            QVERIFY2(e.isEmpty(), qPrintable(e));
+#ifdef Q_OS_LINUX
+            QProcess maps;
+            maps.start("sh", {"-c", "for p in $(pgrep -f \"$0\"); do cat /proc/$p/maps; done 2>/dev/null | grep -o '/[^ ]*\\.so[^ ]*' | sort -u", program});
+            maps.waitForFinished();
+            qInfo().noquote() << maps.readAll();
+#endif
+            r.powerOff();
+            QTRY_COMPARE_WITH_TIMEOUT(r.state(), Runner::Stopped, 5000);
+        }
+    }
     // RW_TEST_LIBRARY: a library, which is only read. RW_TEST_EXPORT: a VM in it to take
     // through a file and start; RW_TEST_KEEP: where to leave the copy.
     void exportsRealVms() {

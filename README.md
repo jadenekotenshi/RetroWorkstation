@@ -147,7 +147,8 @@ only scripts you trust. "Run it with" passes settings or arguments, such as
 you choose, its disks, the discs in its drives, its ROMs and its emulator. Disks from
 other folders come along too, and one that builds on another image becomes one whole disk. The
 emulator comes with its libraries and firmware, so the VM keeps the very version it works
-with, but it then only runs on the same kind of computer. The import can still leave it out.
+with, but it then only runs on the same kind of computer. On Linux, that also means a
+distribution as new as the one it came from, or newer. The import can still leave it out.
 
 **File > Import a VM** makes a new VM from such a file. For each disk, take the one in the
 file, make a blank one with the same name and size, or use another file. ROMs that were left
