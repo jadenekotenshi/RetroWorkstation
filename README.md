@@ -30,7 +30,7 @@ inspired by [AQEMU](https://github.com/tobimensch/aqemu); it shares no code with
 
 ## Status
 
-Early: version 0.5. Developed on macOS. On Linux it was tried on Debian 13 and forky, both
+Early: version 0.7. Developed on macOS. On Linux it was tried on Debian 13 and forky, both
 64-bit ARM: it builds, and on Debian 13 the screen, drive buttons, screenshots, keys and network
 light work with lemu's guests, and an installed Solaris 8 runs on an Ultra 2. Windows has code for it that has not been tried.
 
