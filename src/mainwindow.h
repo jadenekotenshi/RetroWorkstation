@@ -36,6 +36,7 @@ private:
     void newVm();
     void importScripts();
     void editVm();
+    void viewVm();
     void startVm();
     void powerOff();
     void trashVm();

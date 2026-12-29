@@ -43,9 +43,10 @@ static QHBoxLayout *buttons(std::initializer_list<QPushButton *> l)
     return h;
 }
 
-Editor::Editor(const Vm &v, QWidget *parent) : QDialog(parent), vm(v), m_emus(Settings::emulators())
+Editor::Editor(const Vm &v, QWidget *parent, Mode mode)
+    : QDialog(parent), vm(v), m_viewOnly(mode == View), m_emus(Settings::emulators())
 {
-    setWindowTitle(tr("Edit %1").arg(v.name));
+    setWindowTitle((m_viewOnly ? tr("Settings of %1 (view only)") : tr("Edit %1")).arg(v.name));
     resize(900, 620);
     m_list = new QListWidget;
     m_list->setFixedWidth(150);
@@ -62,13 +63,17 @@ Editor::Editor(const Vm &v, QWidget *parent) : QDialog(parent), vm(v), m_emus(Se
     page(tr("Devices"), devicePage());
     page(tr("All options"), optionsPage());
     page(tr("Notes"), notesPage());
-    auto *b = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
+    if (m_viewOnly)
+        lock();                                 // before the button box, whose button stays
+    auto *b = new QDialogButtonBox(m_viewOnly ? QDialogButtonBox::Close : QDialogButtonBox::Save | QDialogButtonBox::Cancel);
     connect(b, &QDialogButtonBox::accepted, this, &Editor::accept);
     connect(b, &QDialogButtonBox::rejected, this, &QDialog::reject);
     auto *h = new QHBoxLayout;
     h->addWidget(m_list);
     h->addWidget(m_pages, 1);
     auto *top = new QVBoxLayout(this);
+    if (m_viewOnly)
+        top->addWidget(new QLabel(tr("These settings are view-only while the VM runs. Turn it off to change them.")));
     top->addLayout(h, 1);
     top->addWidget(b);
     findLemu();
@@ -81,6 +86,46 @@ Editor::Editor(const Vm &v, QWidget *parent) : QDialog(parent), vm(v), m_emus(Se
 }
 
 void Editor::showPage(int n) { m_list->setCurrentRow(n); }
+
+// Lists and tables stay usable, and texts can still be selected and copied.
+void Editor::lock()
+{
+    for (int i = 0; i < m_pages->count(); ++i) {
+        QWidget *page = m_pages->widget(i);
+        for (QPushButton *b : page->findChildren<QPushButton *>())
+            b->hide();
+        for (QWidget *w : page->findChildren<QWidget *>("edits"))   // only of use when editing
+            w->hide();
+        for (QLineEdit *e : page->findChildren<QLineEdit *>())
+            e->setReadOnly(true);
+    }
+    for (PropertyTable *t : {m_machineProps, m_engineProps, m_deviceProps})
+        t->setReadOnly();
+    for (QTableWidget *t : {m_forwards, m_options})
+        t->setEditTriggers(QTableWidget::NoEditTriggers);
+    for (QComboBox *c : {m_machine, m_cpu, m_vga, m_display, m_place, m_engine, m_backend, m_model}) {
+        QPalette p = c->palette();              // there to be read, so not faint
+        for (QPalette::ColorRole r : {QPalette::Text, QPalette::ButtonText, QPalette::WindowText})
+            p.setColor(QPalette::Disabled, r, p.color(QPalette::Active, r));
+        c->setPalette(p);
+        c->setEnabled(false);
+    }
+    m_smp->setReadOnly(true);
+    m_smp->setButtonSymbols(QSpinBox::NoButtons);
+    m_notes->setReadOnly(true);
+}
+
+void Editor::showCommand(const QString &command)
+{
+    m_command = command;
+    preview();
+}
+
+void Editor::showDiscs(const QString &text)
+{
+    m_discs->setText(text);
+    m_discs->setVisible(!text.isEmpty());
+}
 
 void Editor::findLemu()
 {
@@ -350,7 +395,14 @@ QWidget *Editor::storagePage()
     auto *hint = new QLabel(tr("A new disk is attached the same way as the last one in the list. "
                                "Removing a drive here never deletes its file."));
     hint->setWordWrap(true);
+    hint->setObjectName("edits");
     v->addWidget(hint);
+    m_discs = new QLabel;
+    m_discs->setWordWrap(true);
+    m_discs->setTextFormat(Qt::PlainText);
+    m_discs->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_discs->hide();
+    v->addWidget(m_discs);
     const auto added = [this](int n) {
         if (n < 0)
             QMessageBox::information(this, tr("RetroWorkstation"), tr("There is no free place left on this controller."));
@@ -380,7 +432,7 @@ QWidget *Editor::storagePage()
     connect(fd, &QPushButton::clicked, this, [=, this] { added(vm.options.addFloppy({}, {})); });
     const auto choose = [this] {
         const DriveInfo d = currentDrive();
-        if (d.drive < 0)
+        if (d.drive < 0 || m_viewOnly)
             return;
         const QString p = pickFile(this, d.role);
         if (!p.isEmpty())
@@ -469,6 +521,7 @@ QWidget *Editor::enginePage()
     m_engineProps = new PropertyTable;
     b->addWidget(m_engineProps, 1);
     auto *more = new QLineEdit;
+    more->setObjectName("edits");
     auto *add = new QPushButton(tr("Add"));
     more->setPlaceholderText(tr("Any other setting from its config file, eg: section.name = value"));
     auto *mh = new QHBoxLayout;
@@ -524,7 +577,7 @@ void Editor::fillEngine()
         m_list->item(i)->setFlags(other && lemus ? Qt::NoItemFlags : Qt::ItemIsSelectable | Qt::ItemIsEnabled);
     }
     for (QWidget *x : std::initializer_list<QWidget *>{m_machine, m_cpu, m_vga, m_display, m_place, m_screen, m_boot, m_clock, m_emulator})
-        x->setEnabled(!other || (x == m_machine && vm.engine == "previous"));
+        x->setEnabled((!other || (x == m_machine && vm.engine == "previous")) && !(m_viewOnly && qobject_cast<QComboBox *>(x)));
 }
 
 // ---- network
@@ -919,7 +972,8 @@ QWidget *Editor::optionsPage()
 {
     auto *w = new QWidget;
     auto *v = new QVBoxLayout(w);
-    v->addWidget(new QLabel(tr("Everything lemu is given. Anything it understands can go here.")));
+    v->addWidget(new QLabel(m_viewOnly ? tr("Everything lemu is given:")
+                                       : tr("Everything lemu is given. Anything it understands can go here.")));
     m_options = new QTableWidget(0, 2);
     m_options->setHorizontalHeaderLabels({tr("Option"), tr("Value")});
     m_options->horizontalHeader()->setStretchLastSection(true);
@@ -990,6 +1044,10 @@ void Editor::fillOptions(int select)
 
 void Editor::preview()
 {
+    if (!m_command.isEmpty()) {
+        m_preview->setPlainText(m_command);
+        return;
+    }
     QStringList l;
     for (const QString &a : vm.arguments() + (m_lemu ? m_lemu->launchArgs : QStringList()))
         l << shellQuote(a);
@@ -1008,6 +1066,10 @@ QWidget *Editor::notesPage()
 
 void Editor::accept()
 {
+    if (m_viewOnly) {
+        reject();
+        return;
+    }
     if (vm.name.isEmpty()) {
         QMessageBox::information(this, tr("RetroWorkstation"), tr("The VM needs a name."));
         return;

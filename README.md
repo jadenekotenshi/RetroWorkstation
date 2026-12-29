@@ -116,6 +116,10 @@ The row above the tabs is for the running guest, also when it has a window of it
 - **Network** has an arrow down for packets the guest receives and one up for those it
   sends. Point at it for the amounts. lemu only, and not on Windows.
 
+**View settings** takes the place of Edit while a VM runs. It shows the same pages without
+letting you change them, with the command the VM was started with and the discs in its drives
+now. The guest can be used meanwhile.
+
 To use lemu's own window instead, untick "Show lemu's guests inside RetroWorkstation" in
 Settings, or choose per VM under Edit > General. PC cards that draw the pointer themselves
 (ATI, Radeon, Quadro, VMware, virtio) use lemu's window unless you choose otherwise, as

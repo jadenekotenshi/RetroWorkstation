@@ -20,10 +20,15 @@
 #include <QMessageBox>
 #include <QComboBox>
 #include <QDir>
+#include <QJsonArray>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QSettings>
+#include <QSpinBox>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QMenu>
@@ -45,6 +50,42 @@ class TestGui : public QObject {
             if (b->text() == text)
                 return b;
         qFatal("no widget %s", qPrintable(text));
+    }
+    // Goes through every page of a view-only editor and tries to change things.
+    static void changesNothing(Editor &e) {
+        const QJsonArray before = e.vm.options.toJson();
+        const Vm was = e.vm;
+        auto *list = e.findChild<QListWidget *>();
+        for (int i = 0; i < list->count(); ++i) {
+            if (!(list->item(i)->flags() & Qt::ItemIsEnabled))
+                continue;
+            e.showPage(i);
+            for (QPushButton *b : e.findChildren<QPushButton *>())
+                QVERIFY2(!b->isVisible() || !b->isEnabled() || b->text().contains("Close"), qPrintable(b->text()));
+            for (QComboBox *c : e.findChildren<QComboBox *>())
+                QVERIFY2(!c->isVisible() || !c->isEnabled(), qPrintable(c->currentText()));
+            for (QSpinBox *s : e.findChildren<QSpinBox *>()) {
+                QVERIFY(s->isReadOnly());
+                QTest::keyClick(s, Qt::Key_Up);
+            }
+            for (QLineEdit *l : e.findChildren<QLineEdit *>())
+                if (l->isVisible())
+                    QTest::keyClicks(l, "9");
+            for (QPlainTextEdit *t : e.findChildren<QPlainTextEdit *>())
+                QTest::keyClicks(t, "9");
+            for (QTableWidget *t : e.findChildren<QTableWidget *>()) {
+                QCOMPARE(t->editTriggers(), QTableWidget::NoEditTriggers);
+                if (t->isVisible())
+                    for (int r = 0; r < t->rowCount(); ++r)
+                        QVERIFY(!t->cellWidget(r, 1));
+            }
+        }
+        QCOMPARE(e.vm.options.toJson(), before);
+        QCOMPARE(e.vm.name, was.name);
+        QCOMPARE(e.vm.notes, was.notes);
+        QCOMPARE(e.vm.settings.toString(), was.settings.toString());
+        QCOMPARE(e.vm.emulator, was.emulator);
+        QCOMPARE(e.vm.engineProgram, was.engineProgram);
     }
     Vm make(const QString &id, const QString &name, const QString &folder = {}) {
         NewVmWizard w;
@@ -124,6 +165,9 @@ private slots:
                     QTest::qWait(20);
                 }
                 QCOMPARE(e.vm.options, v.options);
+                Editor look(v, nullptr, Editor::View);
+                look.show();
+                changesNothing(look);
             }
         }
         Settings::setLibrary(before);
@@ -424,8 +468,44 @@ private slots:
             QTRY_VERIFY(button("Floppy: boot disk.img"));
             QCOMPARE(button("Floppy"), was);
             shot(&m, "controls");
+
+            // The settings can be looked at meanwhile, beside the guest.
+            QFile saved(pc.path("vm.json"));
+            QVERIFY(saved.open(QIODevice::ReadOnly));
+            const QByteArray json = saved.readAll();
+            auto *edit = with<QAction>(&m, "View settings...");
+            edit->trigger();
+            edit->trigger();                    // again: the same window
+            QCOMPARE(m.findChildren<Editor *>().size(), 1);
+            QPointer<Editor> e = m.findChild<Editor *>();
+            QVERIFY(e->viewOnly() && e->isVisible() && !QApplication::activeModalWidget());
+            const auto shows = [&](const QString &text) {
+                for (QLabel *l : e->findChildren<QLabel *>())
+                    if (l->isVisible() && l->text().contains(text))
+                        return true;
+                return false;
+            };
+            e->showPage(3);
+            QTRY_VERIFY(shows("boot disk.img"));
+            for (int i = 0; i < 8; ++i) {
+                e->showPage(i);
+                shot(e, QString("view-%1").arg(i));
+            }
+            e->showPage(6);
+            bool real = false;
+            for (QPlainTextEdit *t : e->findChildren<QPlainTextEdit *>())
+                real |= t->isVisible() && t->toPlainText().contains("-qmp");
+            QVERIFY(real);
+            changesNothing(*e);
+            QCOMPARE(r->startedOptions(), pc.options);
             with<QAction>(was, "Eject")->trigger();
             QTRY_VERIFY(button("Floppy: empty"));
+            e->showPage(3);
+            QTRY_VERIFY(!shows("boot disk.img"));
+            QTest::keyClick(e, Qt::Key_Escape);
+            QTRY_VERIFY(!e);
+            QVERIFY(saved.seek(0));
+            QCOMPARE(saved.readAll(), json);
 
             const QDir pictures(tmp.path() + "/pictures");
             button("Screenshot")->click();      // from the Screen tab
@@ -456,6 +536,7 @@ private slots:
             }
             r->powerOff();
             QTRY_VERIFY_WITH_TIMEOUT(!bar->isVisible(), 5000);
+            with<QAction>(&m, "Edit...");
         }
         Settings::setLibrary(before);
     }

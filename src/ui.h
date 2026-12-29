@@ -66,6 +66,9 @@ class PropertyTable : public QTableWidget {
 public:
     explicit PropertyTable(QWidget *parent = nullptr);
     void show(const QList<Property> &known, const Props &now);
+    void setReadOnly() { m_readOnly = true; }               // from the next show
 signals:
     void edited(const QString &key, const QString &value);     // empty: back to the default
+private:
+    bool m_readOnly = false;
 };

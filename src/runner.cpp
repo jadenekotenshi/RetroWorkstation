@@ -135,6 +135,8 @@ bool Runner::start(const Launch &launch, QString *error)
         return false;
     }
     QJsonObject o{{"pid", m_pid}, {"socket", m_socketName}, {"port", m_port}, {"label", m_label}, {"screen", m_screen}};
+    o["command"] = QJsonArray::fromStringList(QStringList(launch.program) + args);
+    o["options"] = launch.options.toJson();
     if (m_socketName.isEmpty())
         o["started"] = startedAt(m_pid);
     QFile run(m_dir + "/run.json");
@@ -147,6 +149,22 @@ bool Runner::start(const Launch &launch, QString *error)
     watch();
     return true;
 }
+
+QJsonObject Runner::record() const
+{
+    QFile run(m_dir + "/run.json");
+    return m_state != Stopped && run.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(run.readAll()).object() : QJsonObject();
+}
+
+QStringList Runner::startedCommand() const
+{
+    QStringList l;
+    for (const QJsonValue &v : record()["command"].toArray())
+        l << v.toString();
+    return l;
+}
+
+OptionList Runner::startedOptions() const { return OptionList::fromJson(record()["options"].toArray()); }
 
 bool Runner::attach()
 {

@@ -17,6 +17,7 @@ struct Launch {
     bool screen = false;                  // lemu: no window, Runner adds -vnc
     int qmpPort = 0;                      // es40
     QString vgaBios;                      // es40: Emulators::vgaBios(), for want of an S3 one
+    OptionList options;                   // the VM's, for Runner to note down
 };
 
 namespace Engine {

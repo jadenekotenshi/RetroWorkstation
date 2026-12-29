@@ -369,7 +369,8 @@ void MainWindow::showCurrent()
     const bool on = v && s != Runner::Stopped, ready = on && s != Runner::Starting;
     m_stack->setCurrentIndex(v ? 1 : 0);
     m_start->setEnabled(v && !on);
-    m_edit->setEnabled(v && !on);
+    m_edit->setEnabled(v);
+    m_edit->setText(on ? tr("View settings...") : tr("Edit..."));
     m_trash->setEnabled(v && !on);
     m_open->setEnabled(v);
     for (QAction *a : {m_pause, m_button, m_reset, m_off, m_mediaAction, m_shot, m_keysAction})
@@ -419,9 +420,54 @@ void MainWindow::editVm()
 {
     if (!m_edit->isEnabled())
         return;
+    if (runner(current()->dir)->state() != Runner::Stopped) {
+        viewVm();
+        return;
+    }
+    for (Editor *old : findChildren<Editor *>())
+        if (old->vm.dir == current()->dir)
+            old->close();                       // from when it ran
     Editor e(*current(), this);
     if (e.exec() == QDialog::Accepted)
         reload();
+}
+
+// Beside the guest, which can be used meanwhile.
+void MainWindow::viewVm()
+{
+    m_screen->release();
+    Vm v = *current();
+    for (Editor *old : findChildren<Editor *>())
+        if (old->vm.dir == v.dir && old->isVisible()) {
+            old->raise();
+            old->activateWindow();
+            return;
+        }
+    Runner *r = runner(v.dir);
+    if (const OptionList o = r->startedOptions(); !o.isEmpty())
+        v.options = o;
+    auto *e = new Editor(v, this, Editor::View);
+    e->setAttribute(Qt::WA_DeleteOnClose);
+    QStringList command;
+    for (const QString &a : r->startedCommand())
+        command << shellQuote(a);
+    e->showCommand(command.join(' '));
+    const auto discs = [r, e = QPointer<Editor>(e)] {
+        if (r->state() == Runner::Stopped || !r->controlled()) {
+            e->showDiscs({});
+            return;
+        }
+        r->media([e](const QList<Medium> &l) {
+            QStringList in;
+            for (const Medium &m : l)
+                in << m.label + ": " + (m.file.isEmpty() ? tr("empty") : m.file);
+            if (e)
+                e->showDiscs(in.isEmpty() ? QString() : tr("In the CD and floppy drives now:") + '\n' + in.join('\n'));
+        });
+    };
+    connect(r, &Runner::changed, e, discs);
+    discs();
+    e->show();
 }
 
 void MainWindow::startVm()
@@ -493,6 +539,7 @@ void MainWindow::startVm()
     launch.screen = v.inApp(Settings::screenInApp());
     if (launch.screen)
         v.display.clear();
+    launch.options = v.options;
     if (!Engine::prepare(v, bin, &launch, &error)) {
         QMessageBox::warning(this, v.name, error);
         return;

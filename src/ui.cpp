@@ -306,6 +306,18 @@ void PropertyTable::show(const QList<Property> &known, const Props &now)
             name->setFont(f);
         }
         setItem(r, 0, name);
+        if (m_readOnly) {
+            const bool set = now.has(p.name);
+            auto *value = new QTableWidgetItem(set ? now.get(p.name) : p.def.isEmpty() ? tr("default") : tr("default: %1").arg(p.def));
+            value->setToolTip(value->text());
+            if (!set)
+                value->setForeground(palette().placeholderText());
+            setItem(r, 1, value);
+            auto *what = new QTableWidgetItem(p.description == "on/off" || p.description == "on/off/auto" ? QString() : p.description);
+            what->setToolTip(p.description);
+            setItem(r, 2, what);
+            continue;
+        }
         if (!p.choices.isEmpty()) {
             auto *c = new QComboBox;
             c->setEditable(true);

@@ -28,6 +28,9 @@ public:
     bool full() const { return m_socketName.size(); }     // lemu: can pause too
     QString screenSocket() const { return m_state == Stopped ? QString() : m_screen; }  // VNC, if it has no window
     QString logFile() const { return m_dir + "/lemu.log"; }
+    // Of the running emulator; empty if an older RetroWorkstation started it.
+    QStringList startedCommand() const;
+    OptionList startedOptions() const;    // can differ from vm.json, eg drives left empty this once
 
     bool start(const Launch &launch, QString *error);
     bool attach();                        // to a VM an earlier RetroWorkstation started
@@ -63,6 +66,8 @@ private:
     void watch();
     void watchNetwork();
     QString logTail() const;
+
+    QJsonObject record() const;
 
     QString m_dir, m_socketName, m_screen, m_label = "lemu";
     int m_port = 0;

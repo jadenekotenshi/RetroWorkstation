@@ -23,7 +23,11 @@ QString forwardText(const Forward &f);
 class Editor : public QDialog {
     Q_OBJECT
 public:
-    explicit Editor(const Vm &vm, QWidget *parent = nullptr);
+    enum Mode { Change, View };                 // View: nothing can be changed or saved
+    explicit Editor(const Vm &vm, QWidget *parent = nullptr, Mode mode = Change);
+    bool viewOnly() const { return m_viewOnly; }
+    void showCommand(const QString &command);   // the one it was started with, not one made up here
+    void showDiscs(const QString &text);        // what is in the drives now
     Vm vm;
     void showPage(int n);
     void accept() override;
@@ -39,6 +43,7 @@ private:
     QWidget *optionsPage();
     QWidget *notesPage();
     void refresh();
+    void lock();
     void findLemu();
     void changeMachine();
     void fillStorage();
@@ -55,6 +60,9 @@ private:
     DriveInfo currentDrive() const;
     NetInfo currentNic() const;
 
+    const bool m_viewOnly;
+    QString m_command;
+    QLabel *m_discs;
     Emulators m_emus;
     QSharedPointer<Lemu> m_lemu;
     bool m_loading = false;
