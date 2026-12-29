@@ -6,7 +6,7 @@
 #include <QPointer>
 #include <QTimer>
 #include <QWidget>
-class QHBoxLayout;
+class QBoxLayout;
 class QMenu;
 class QPushButton;
 
@@ -40,7 +40,7 @@ signals:
 private:
     void drives(const QList<Medium> &l);
     void insert(int n);
-    QHBoxLayout *m_row;
+    QBoxLayout *m_rows, *m_drives;             // one row, or two with many drives
     QList<QPushButton *> m_buttons;
     QList<Medium> m_media;
     QPushButton *m_shot, *m_keys;
@@ -48,5 +48,3 @@ private:
     QPointer<Runner> m_runner;
     Vm m_vm;
 };
-
-bool isFloppy(const Medium &m);

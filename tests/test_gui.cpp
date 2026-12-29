@@ -606,6 +606,98 @@ private slots:
         QVERIFY(n.missing().isEmpty());
         Settings::setLibrary(before);
     }
+    void mediaNames() {
+        const auto names = [](const QStringList &labels) {
+            QList<Medium> l;
+            for (const QString &s : labels)
+                l << Medium{.device = s, .label = s, .file = {}, .name = {}, .position = {}};
+            nameMedia(&l);
+            QStringList out;
+            for (const Medium &m : l)
+                out << m.name;
+            return out;
+        };
+        QCOMPARE(names({"floppy0", "scsi0-cd5"}), QStringList({"CD", "Floppy"}));
+        QCOMPARE(names({"scsi0-cd5", "scsi0-cd2", "ide1-cd0"}), QStringList({"CD (SCSI 2)", "CD (SCSI 5)", "CD (IDE 1:0)"}));
+        QCOMPARE(names({"scsi0-cd5", "scsi1-cd5", "scsi1-cd6"}), QStringList({"CD 1 (SCSI 5)", "CD 2 (SCSI 5)", "CD (SCSI 6)"}));
+        QCOMPARE(names({"one", "two", "fd0", "fd1"}), QStringList({"CD 1", "CD 2", "Floppy 1", "Floppy 2"}));
+    }
+    // Each drive has its own button, with where it is in the machine.
+    void severalCds() {
+        const QString before = Settings::library();
+        Settings::setLibrary(tmp.path() + "/several");
+        QFile iso(tmp.path() + "/disc two.iso");
+        QVERIFY(iso.open(QIODevice::WriteOnly) && iso.resize(4 << 20));
+        iso.close();
+        struct Case { QString arch; OptionList options; QStringList drives; };
+        QList<Case> cases{
+            {"i386", {{"M", "pc", true}, {"device", "lsi53c895a,id=s", true}, {"drive", "if=ide,index=3,media=cdrom", true},
+                      {"drive", "if=none,id=x,media=cdrom", true}, {"device", "scsi-cd,bus=s.0,scsi-id=4,drive=x", true},
+                      {"device", "ide-cd,id=mine,bus=ide.0,unit=1", true}},
+             {"CD (IDE 0:1)", "CD (SCSI 4)", "CD (IDE 1:1)", "Floppy"}},
+            {"hppa", {{"M", "B160L", true}, {"no-shutdown", "", false},    // its firmware turns it off with nothing to boot
+                      {"drive", "if=scsi,bus=0,unit=5,media=cdrom", true}, {"drive", "if=scsi,bus=0,unit=3,media=cdrom", true}},
+             {"CD (SCSI 2)", "CD (SCSI 3)", "CD (SCSI 5)", "Floppy"}}};
+        if (const QString rom = QFileInfo(Settings::emulators().find("sparc")).path() + "/sunroms/ss20.bin"; QFile::exists(rom))
+            cases << Case{"sparc", {{"M", "SS-20", true}, {"bios", rom, true}, {"drive", "if=scsi,bus=0,unit=5,media=cdrom", true},
+                                    {"drive", "if=scsi,bus=0,unit=4,media=cdrom", true}},
+                          {"CD (SCSI 2)", "CD (SCSI 4)", "CD (SCSI 5)", "Floppy"}};
+        int tried = 0;
+        for (const Case &c : cases) {
+            if (Settings::emulators().find(c.arch).isEmpty())
+                continue;
+            ++tried;
+            Vm v;
+            v.dir = Settings::library() + '/' + c.arch;
+            v.name = v.arch = c.arch;
+            v.options = c.options;
+            v.options << Option{"m", "64", true} << Option{"nic", "none", true} << Option{"audio", "none", true} << Option{"serial", "none", true};
+            QVERIFY(v.save());
+            {
+                MainWindow m;
+                m.show();
+                auto *list = m.findChild<QListWidget *>();
+                for (int i = 0; i < list->count(); ++i)
+                    if (list->item(i)->text().startsWith(c.arch))
+                        list->setCurrentRow(i);
+                with<QAction>(&m, "Start")->trigger();
+                auto *bar = m.findChild<GuestBar *>();
+                const auto texts = [&] {
+                    QMap<int, QString> l;
+                    for (auto *b : bar->findChildren<QPushButton *>())
+                        if (b->isVisible() && b->text().contains(": "))
+                            l[b->x()] = b->text();
+                    return QStringList(l.values());
+                };
+                const auto with2 = [&](int at) {
+                    QStringList l;
+                    for (int i = 0; i < c.drives.size(); ++i)
+                        l << c.drives[i] + ": " + (i == at ? "disc two.iso" : "empty");
+                    return l;
+                };
+                QStringList bad;
+                for (Runner *x : m.findChildren<Runner *>())
+                    connect(x, &Runner::failed, &m, [&](const QString &t) { bad << t; });
+                QTRY_VERIFY2_WITH_TIMEOUT(texts() == with2(-1) || !bad.isEmpty(), qPrintable(c.arch + " has " + texts().join(", ")), 10000);
+                QVERIFY2(bad.isEmpty(), qPrintable(bad.join('\n')));
+                Runner *r = nullptr;
+                for (Runner *x : m.findChildren<Runner *>())
+                    if (x->state() != Runner::Stopped)
+                        r = x;
+                QVERIFY(r);
+                r->media([&](const QList<Medium> &l) { r->insert(l[1], iso.fileName()); });
+                QTRY_COMPARE(texts(), with2(1));
+                shot(&m, "several-" + c.arch);
+                with<QAction>(with<QPushButton>(&m, c.drives[1] + ": disc two.iso"), "Eject")->trigger();
+                QTRY_COMPARE(texts(), with2(-1));
+                r->powerOff();
+                QTRY_COMPARE_WITH_TIMEOUT(r->state(), Runner::Stopped, 5000);
+            }
+        }
+        Settings::setLibrary(before);
+        if (!tried)
+            QSKIP("no lemu for i386, hppa or sparc");
+    }
     void guestControls() {
         if (Settings::emulators().find("i386").isEmpty())
             QSKIP("no lemu for i386");

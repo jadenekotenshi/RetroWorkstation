@@ -11,8 +11,6 @@
 #include <QPushButton>
 #include <QSettings>
 
-bool isFloppy(const Medium &m) { return m.label.contains("floppy") || m.label.startsWith("fd"); }
-
 // ---- network
 
 TrafficLight::TrafficLight(QWidget *parent) : QWidget(parent)
@@ -94,12 +92,17 @@ void TrafficLight::paintEvent(QPaintEvent *)
 
 GuestBar::GuestBar(QWidget *parent) : QWidget(parent)
 {
-    m_row = new QHBoxLayout(this);
-    m_row->setContentsMargins(0, 0, 0, 0);
-    const auto button = [this](const QString &text) {
+    m_rows = new QBoxLayout(QBoxLayout::LeftToRight, this);
+    m_rows->setContentsMargins(0, 0, 0, 0);
+    m_drives = new QHBoxLayout;
+    auto *tools = new QHBoxLayout;
+    m_rows->addLayout(m_drives);
+    m_rows->addLayout(tools, 1);
+    m_rows->setAlignment(m_drives, Qt::AlignLeft);
+    const auto button = [tools](const QString &text) {
         auto *b = new QPushButton(text);
         b->setFocusPolicy(Qt::TabFocus);
-        m_row->addWidget(b);
+        tools->addWidget(b);
         return b;
     };
     m_shot = button(tr("Screenshot"));
@@ -112,8 +115,8 @@ GuestBar::GuestBar(QWidget *parent) : QWidget(parent)
         fillKeys(menu);
     });
     m_light = new TrafficLight;
-    m_row->addWidget(m_light);
-    m_row->addStretch();
+    tools->addWidget(m_light);
+    tools->addStretch();
     hide();
 }
 
@@ -149,11 +152,12 @@ void GuestBar::drives(const QList<Medium> &l)
     };
     if (!same()) {                              // else keep the buttons: a menu may be open
         for (QPushButton *b : std::as_const(m_buttons)) {
-            m_row->removeWidget(b);
+            m_drives->removeWidget(b);
             b->hide();
             b->deleteLater();
         }
         m_buttons.clear();
+        m_rows->setDirection(l.size() > 2 ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
         for (int i = 0; i < l.size(); ++i) {
             auto *b = new QPushButton;
             b->setFocusPolicy(Qt::TabFocus);
@@ -168,24 +172,18 @@ void GuestBar::drives(const QList<Medium> &l)
                 emit aboutToAsk();
                 out->setEnabled(!m_media[i].file.isEmpty());
             });
-            m_row->insertWidget(i, b);
+            m_drives->addWidget(b);
             m_buttons << b;
         }
     }
     m_media = l;
-    int count[2] = {0, 0}, n[2] = {0, 0};
-    for (const Medium &m : l)
-        ++count[isFloppy(m)];
     for (int i = 0; i < l.size(); ++i) {
-        const bool f = isFloppy(l[i]);
-        QString name = f ? tr("Floppy") : tr("CD");
-        if (++n[f]; count[f] > 1)
-            name += ' ' + QString::number(n[f]);
+        const QString drive = l[i].position.isEmpty() ? l[i].label : l[i].position + " (" + l[i].label + ')';
         const QString file = QFileInfo(l[i].file).fileName();
         QPushButton *b = m_buttons[i];
-        b->setText(name + ": " + (file.isEmpty() ? tr("empty") : fontMetrics().elidedText(file, Qt::ElideMiddle, 150)));
+        b->setText(l[i].name + ": " + (file.isEmpty() ? tr("empty") : fontMetrics().elidedText(file, Qt::ElideMiddle, l.size() > 3 ? 90 : 150)));
         b->setToolTip(tr("%1\nThe next start has the discs set under Edit again.")
-                          .arg(file.isEmpty() ? l[i].label : l[i].label + ": " + l[i].file));
+                          .arg(file.isEmpty() ? drive : drive + ": " + l[i].file));
     }
 }
 

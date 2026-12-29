@@ -249,7 +249,7 @@ Runner *MainWindow::runner(const QString &dir)
     connect(r, &Runner::mediaLocked, this, [this, r](const Medium &m, const QString &file) {
         if (QMessageBox::question(this, tr("Drive in use"),
                                   tr("The guest has locked %1. Unmount or eject it in the guest first if you can.\n\n"
-                                     "Take the disc out anyway?").arg(m.label)) != QMessageBox::Yes)
+                                     "Take the disc out anyway?").arg(m.name)) != QMessageBox::Yes)
             return;
         file.isEmpty() ? r->eject(m, true) : r->insert(m, file, true);
     });
@@ -551,7 +551,7 @@ void MainWindow::viewVm()
         r->media([e](const QList<Medium> &l) {
             QStringList in;
             for (const Medium &m : l)
-                in << m.label + ": " + (m.file.isEmpty() ? tr("empty") : m.file);
+                in << m.name + ": " + (m.file.isEmpty() ? tr("empty") : m.file);
             if (e)
                 e->showDiscs(in.isEmpty() ? QString() : tr("In the CD and floppy drives now:") + '\n' + in.join('\n'));
         });
@@ -790,7 +790,7 @@ void MainWindow::fillMedia()
     r->media([this, r](const QList<Medium> &l) {
         m_media->clear();
         for (const Medium &m : l) {
-            auto *sub = m_media->addMenu(m.label + ": " + (m.file.isEmpty() ? tr("empty") : QFileInfo(m.file).fileName()));
+            auto *sub = m_media->addMenu(m.name + ": " + (m.file.isEmpty() ? tr("empty") : QFileInfo(m.file).fileName()));
             sub->addAction(tr("Insert..."), this, [this, r, m] {
                 const QString f = pickFile(this, isFloppy(m) ? FileRef::Floppy : FileRef::Cdrom);
                 if (!f.isEmpty())

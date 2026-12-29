@@ -8,6 +8,8 @@
 #include <QRegularExpression>
 #include <QTemporaryFile>
 #include <QUuid>
+#include <algorithm>
+#include <tuple>
 #ifdef Q_OS_WIN
 #include <windows.h>
 #else
@@ -421,10 +423,49 @@ void Runner::powerOff(bool force)
 #endif
 }
 
+bool isFloppy(const Medium &m) { return m.label.contains("floppy") || m.label.startsWith("fd"); }
+
+void nameMedia(QList<Medium> *l)
+{
+    static const QRegularExpression named("^(scsi|ide)(\\d+)-cd(\\d+)$");
+    int count[2] = {0, 0}, n[2] = {0, 0};
+    for (Medium &m : *l) {
+        ++count[isFloppy(m)];
+        if (const auto x = named.match(m.label); m.unit < 0 && x.hasMatch()) {
+            m.scsi = x.captured(1) == "scsi";
+            m.bus = x.captured(2).toInt();
+            m.unit = x.captured(3).toInt();
+        }
+    }
+    std::stable_sort(l->begin(), l->end(), [](const Medium &a, const Medium &b) {
+        const auto key = [](const Medium &m) { return std::tuple(isFloppy(m), m.unit < 0, m.bus, m.unit); };
+        return key(a) < key(b);
+    });
+    QHash<QString, int> same;
+    for (Medium &m : *l) {
+        const bool f = isFloppy(m);
+        m.name = f ? QObject::tr("Floppy") : QObject::tr("CD");
+        ++n[f];
+        QString where;
+        if (!f && m.unit >= 0) {
+            where = m.scsi ? QString("SCSI %1").arg(m.unit) : QString("IDE %1:%2").arg(m.bus).arg(m.unit);
+            m.position = m.scsi ? QObject::tr("SCSI ID %1").arg(m.unit) : QObject::tr("IDE channel %1, drive %2").arg(m.bus).arg(m.unit);
+        }
+        if (count[f] > 1)
+            m.name += where.isEmpty() ? ' ' + QString::number(n[f]) : " (" + where + ')';
+        ++same[m.name];
+    }
+    n[0] = 0;
+    for (Medium &m : *l)                        // two controllers can each have an ID 5
+        if (!isFloppy(m) && (++n[0], same[m.name] > 1))
+            m.name.insert(QObject::tr("CD").size(), ' ' + QString::number(n[0]));
+}
+
 void Runner::media(std::function<void(QList<Medium>)> done)
 {
-    command("query-block", {}, [done](const QJsonObject &r) {
+    command("query-block", {}, [this, done](const QJsonObject &r) {
         QList<Medium> out;
+        QStringList paths;
         for (const QJsonValue &v : r["return"].toArray()) {
             const QJsonObject o = v.toObject();
             if (!o["removable"].toBool())
@@ -437,10 +478,36 @@ void Runner::media(std::function<void(QList<Medium>)> done)
                 m.device = qdev;
             m.label = m.byId ? qdev.section('/', -1) : m.device;
             m.file = o["inserted"].toObject()["file"].toString();
-            if (!m.device.isEmpty())
+            if (!m.device.isEmpty()) {
                 out << m;
+                paths << qdev;
+            }
         }
-        done(out);
+        // Where each CD drive really is, whatever it is called. Only lemu can tell.
+        auto all = std::make_shared<QList<Medium>>(out);
+        auto left = std::make_shared<int>(1);
+        const auto finish = [=] {
+            if (--*left == 0) {
+                nameMedia(all.get());
+                done(*all);
+            }
+        };
+        for (int i = 0; full() && i < out.size(); ++i) {
+            if (isFloppy(out[i]) || paths[i].isEmpty())
+                continue;
+            const auto ask = [&](const char *property, std::function<void(Medium &, const QJsonValue &)> use) {
+                ++*left;
+                command("qom-get", {{"path", paths[i]}, {"property", property}}, [=](const QJsonObject &a) {
+                    if (a.contains("return"))
+                        use((*all)[i], a["return"]);
+                    finish();
+                });
+            };
+            ask("parent_bus", [](Medium &m, const QJsonValue &v) { m.bus = v.toString().section('.', -1).toInt(); });
+            ask("scsi-id", [](Medium &m, const QJsonValue &v) { m.scsi = true; m.unit = v.toInt(); });
+            ask("unit", [](Medium &m, const QJsonValue &v) { m.unit = v.toInt(); });
+        }
+        finish();
     });
 }
 

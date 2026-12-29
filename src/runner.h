@@ -14,7 +14,15 @@
 #include <functional>
 #include <memory>
 
-struct Medium { QString device, label, file; bool byId = false; };
+struct Medium {
+    QString device, label, file;
+    bool byId = false;
+    QString name, position;     // "CD (SCSI 5)" where there are several, and "SCSI ID 5" if known
+    int bus = -1, unit = -1;
+    bool scsi = false;
+};
+bool isFloppy(const Medium &m);
+void nameMedia(QList<Medium> *l);         // sorts them too
 
 class Runner : public QObject {
     Q_OBJECT
@@ -43,7 +51,7 @@ public:
 
     using Reply = std::function<void(const QJsonObject &)>;
     void command(const QString &name, const QJsonObject &args = {}, Reply reply = {});
-    void media(std::function<void(QList<Medium>)> done);
+    void media(std::function<void(QList<Medium>)> done);      // in order, with their names
     void insert(const Medium &m, const QString &file, bool force = false);
     void eject(const Medium &m, bool force = false);
     void sendKeys(const QStringList &keys);   // QEMU's names, pressed together
