@@ -22,7 +22,12 @@ while read -r dll; do
     cp "$dll" "$out/"
     pkg=$(pacman -Qqo "$dll")
     name=${pkg#mingw-w64-ucrt-x86_64-}
-    [ ! -d "/ucrt64/share/licenses/$name" ] || cp -r "/ucrt64/share/licenses/$name" "$out/licenses/"
+    if [ -d "/ucrt64/share/licenses/$name" ]; then
+        cp -r "/ucrt64/share/licenses/$name" "$out/licenses/"
+    else                                        # ICU has it elsewhere
+        mkdir -p "$out/licenses/$name"
+        cp $(pacman -Qlq "$pkg" | grep -E '/(LICEN[CS]E|COPYING)[^/]*$') "$out/licenses/$name/"
+    fi
     pacman -Q "$pkg"
 done | sort -u > "$out/licenses/packages.txt"
 echo "The libraries come from MSYS2; sources: https://packages.msys2.org" >> "$out/licenses/packages.txt"

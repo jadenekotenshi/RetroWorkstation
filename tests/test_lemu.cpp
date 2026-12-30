@@ -410,7 +410,7 @@ private slots:
     }
     // Does lemu take each template's options as they are? Eight at a time.
     void templatesStart() {
-        struct Job { Template t; std::unique_ptr<QTemporaryDir> dir; std::unique_ptr<QProcess> p; QElapsedTimer since; };
+        struct Job { Template t; std::unique_ptr<QTemporaryDir> dir; std::unique_ptr<QProcess> p; QElapsedTimer since; QByteArray said; bool asked = false; };
         QList<Template> todo;
         for (const Template &t : loadTemplates())
             if (const auto l = Lemu::probe(emus.find(t.arch)); l && l->isLemu)
@@ -423,7 +423,7 @@ private slots:
         QStringList refused;
         while (!todo.isEmpty() || !jobs.empty()) {
             while (!todo.isEmpty() && jobs.size() < 8) {
-                Job j{todo.takeFirst(), std::make_unique<QTemporaryDir>(), std::make_unique<QProcess>(), {}};
+                Job j{todo.takeFirst(), std::make_unique<QTemporaryDir>(), std::make_unique<QProcess>(), {}, {}};
                 Vm v = j.t.instantiate();
                 v.dir = j.dir->path();
                 v.display = "none";
@@ -437,13 +437,18 @@ private slots:
                 const QString bin = emus.find(v.arch, v.machine());
                 j.p->start(bin, v.arguments() + Lemu::probe(bin)->launchArgs << "-S" << "-audio" << "none" << "-qmp" << "stdio");
                 // it reads this once every device is up, and then ends with 0
-                j.p->write("{\"execute\":\"qmp_capabilities\"}\n{\"execute\":\"quit\"}\n");
+                j.p->write("{\"execute\":\"qmp_capabilities\"}\n");
                 j.since.start();
                 jobs.push_back(std::move(j));
             }
             QTest::qWait(10);
             for (auto it = jobs.begin(); it != jobs.end();) {
                 const bool over = it->p->state() == QProcess::NotRunning;
+                it->said += it->p->readAll();
+                if (!it->asked && it->said.contains("\"return\"")) {     // one at a time, for Windows
+                    it->asked = true;
+                    it->p->write("{\"execute\":\"quit\"}\n");
+                }
                 if (!over && it->since.elapsed() < 15000) {
                     ++it;
                     continue;
@@ -454,7 +459,7 @@ private slots:
                     it->p->kill();
                     it->p->waitForFinished();
                     refused << it->t.id + ": " + (over ? "" : "(hangs) ") +
-                                   QString::fromUtf8(it->p->readAll()).trimmed().section('\n', -1).left(260);
+                                   QString::fromUtf8(it->said + it->p->readAll()).trimmed().section('\n', -1).left(260);
                 }
                 it = jobs.erase(it);
             }

@@ -49,7 +49,7 @@ mouse and keyboard was not tried.
 
 ## Download
 
-For a Mac with Apple silicon and macOS 26 or newer, there is a disk image under
+For a Mac with Apple silicon and macOS 27 or newer, there is a disk image under
 [Releases](https://github.com/jadenekotenshi/RetroWorkstation/releases). Drag the app to
 Applications. It is not notarized by Apple, so the Mac blocks it the first time: allow it
 under System Settings > Privacy & Security > Open Anyway. The emulators are not in it.
