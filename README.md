@@ -58,6 +58,10 @@ For Debian 13 or newer on 64-bit ARM, there is a `.deb` in the same place. Insta
 `sudo apt install ./retroworkstation_*.deb`. For other processors, make the package yourself as
 below. The emulators are not in it either.
 
+For Windows 11 on an Intel or AMD PC, there is a `.zip` in the same place. Unpack it anywhere and
+start `RetroWorkstation.exe` in it. The program is not signed, so Windows may warn the first
+time. The emulators are not in it either.
+
 ## Build
 
 Needs CMake 3.21, a C++20 compiler, Qt 6.4 or newer and zstd. On macOS:
@@ -91,7 +95,7 @@ On Windows, in the UCRT64 shell of [MSYS2](https://www.msys2.org):
     pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,qt6-base,zstd}
     tools/windows.sh
 
-This makes the folder `build-win/RetroWorkstation`, which runs without MSYS2. A folder named
+This makes the folder `build-win/RetroWorkstation`, which runs without MSYS2, and a `.zip` of it. A folder named
 `lemu` beside it is found without any settings.
 
 Then open Settings and add the folder of your lemu: its source or build folder, or

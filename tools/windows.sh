@@ -26,4 +26,7 @@ while read -r dll; do
     pacman -Q "$pkg"
 done | sort -u > "$out/licenses/packages.txt"
 echo "The libraries come from MSYS2; sources: https://packages.msys2.org" >> "$out/licenses/packages.txt"
-du -sh "$out"
+version=$(sed -n 's/^project(RetroWorkstation VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+rm -f build-win/*.zip
+(cd build-win && /c/Windows/System32/tar.exe -a -c -f "RetroWorkstation-$version-windows-x64.zip" RetroWorkstation)
+ls -l build-win/*.zip
