@@ -35,7 +35,7 @@ public:
     void show(const Vm &vm, Runner *r);        // r: one that runs, or null to hide
     void fillKeys(QMenu *menu);                // for the menu bar too
 signals:
-    void screenshot();
+    void screenshot(bool copy);                // to the clipboard, or to a file
     void aboutToAsk();                         // a menu or window needs the keyboard
 private:
     void drives(const QList<Medium> &l);

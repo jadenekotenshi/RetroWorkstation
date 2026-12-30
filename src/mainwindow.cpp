@@ -14,6 +14,7 @@
 #endif
 #include <QApplication>
 #include <QClipboard>
+#include <QClipboard>
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDateTime>
@@ -92,7 +93,7 @@ MainWindow::MainWindow()
     dv->addWidget(m_title);
     m_guest = new GuestBar;
     dv->addWidget(m_guest);
-    connect(m_guest, &GuestBar::screenshot, this, [this] { takePicture(); });
+    connect(m_guest, &GuestBar::screenshot, this, [this](bool copy) { takePicture(copy); });
     connect(m_guest, &GuestBar::aboutToAsk, m_screen, &ScreenView::release);
     dv->addWidget(m_tabs, 1);
 
@@ -146,7 +147,8 @@ MainWindow::MainWindow()
     m_media = new QMenu(tr("Discs"), this);
     m_mediaAction = m_media->menuAction();
     connect(m_media, &QMenu::aboutToShow, this, &MainWindow::fillMedia);
-    m_shot = act(tr("Screenshot"), [this] { takePicture(); }, QKeySequence("Ctrl+Shift+S"));
+    m_shot = act(tr("Save screenshot"), [this] { takePicture(false); }, QKeySequence("Ctrl+Shift+S"));
+    m_copyShot = act(tr("Copy screenshot"), [this] { takePicture(true); }, QKeySequence("Ctrl+Shift+C"));
     auto *keys = new QMenu(tr("Send keys"), this);
     m_keysAction = keys->menuAction();
     connect(keys, &QMenu::aboutToShow, this, [this, keys] {
@@ -189,7 +191,7 @@ MainWindow::MainWindow()
     auto *machine = menuBar()->addMenu(tr("Machine"));
     machine->addActions({m_start, m_pause, m_button, m_reset, m_off});
     machine->addSeparator();
-    machine->addActions({m_mediaAction, m_keysAction, m_shot, m_undock});
+    machine->addActions({m_mediaAction, m_keysAction, m_shot, m_copyShot, m_undock});
     machine->addSeparator();
     machine->addActions({m_edit, m_export, m_open, m_trash});
     m_list->addActions({m_start, m_pause, m_off, m_undock, m_edit, m_export, m_open, m_trash});
@@ -331,7 +333,7 @@ void MainWindow::syncWindow(const QString &dir)
     connect(w, &GuestWindow::pause, this, [this, dir] { pause(dir); });
     connect(w, &GuestWindow::reset, this, [this, w] { reset(w->vm, w); });
     connect(w, &GuestWindow::powerOff, this, [this, w] { powerOff(w->vm, w); });
-    connect(w, &GuestWindow::screenshot, this, [this, w] { takePicture(w); });
+    connect(w, &GuestWindow::screenshot, this, [this, w](bool copy) { takePicture(copy, w); });
     w->show();
     w->raise();
 }
@@ -436,7 +438,7 @@ void MainWindow::showCurrent()
     m_export->setEnabled(v && !on);
     m_undock->setEnabled(on && !runner(v->dir)->screenSocket().isEmpty());
     m_undock->setText(v && m_windows.contains(v->dir) ? tr("Show in the main window") : tr("Show in a separate window"));
-    for (QAction *a : {m_pause, m_button, m_reset, m_off, m_mediaAction, m_shot, m_keysAction})
+    for (QAction *a : {m_pause, m_button, m_reset, m_off, m_mediaAction, m_shot, m_copyShot, m_keysAction})
         a->setEnabled(ready);
     Runner *r = v ? runner(v->dir) : nullptr;
     if (ready && !r->full()) {                  // what the others can be asked to do
@@ -445,6 +447,7 @@ void MainWindow::showCurrent()
         m_reset->setEnabled(r->controlled());
         m_keysAction->setEnabled(r->controlled());
         m_shot->setEnabled(false);
+        m_copyShot->setEnabled(false);
     }
     m_pause->setText(s == Runner::Paused ? tr("Resume") : tr("Pause"));
     m_guest->show(v ? *v : Vm(), ready ? r : nullptr);
@@ -805,7 +808,7 @@ void MainWindow::fillMedia()
     });
 }
 
-void MainWindow::takePicture(GuestWindow *window)
+void MainWindow::takePicture(bool copy, GuestWindow *window)
 {
     const Vm *v = window ? &window->vm : current();
     if (!v || (!window && !m_shot->isEnabled()))
@@ -813,16 +816,24 @@ void MainWindow::takePicture(GuestWindow *window)
     const QImage shown = window ? window->panel->view->image()
                        : m_tabs->currentWidget() == m_screenPage ? m_screen->image() : QImage();
     if (!shown.isNull())
-        savePicture(v->name, shown, window);            // what is shown, a console too
+        savePicture(v->name, shown, copy, window);            // what is shown, a console too
     else
-        runner(v->dir)->picture([this, self = QPointer<MainWindow>(this), name = v->name, w = QPointer<GuestWindow>(window)](const QString &file) {
+        runner(v->dir)->picture([this, copy, self = QPointer<MainWindow>(this), name = v->name, w = QPointer<GuestWindow>(window)](const QString &file) {
             if (self)
-                savePicture(name, QImage(file), w);
+                savePicture(name, QImage(file), copy, w);
         });
 }
 
-void MainWindow::savePicture(const QString &name, const QImage &image, GuestWindow *window)
+void MainWindow::savePicture(const QString &name, const QImage &image, bool copy, GuestWindow *window)
 {
+    if (copy && !image.isNull()) {
+        QGuiApplication::clipboard()->setImage(image);
+        const QString text = tr("Copied the screen of %1").arg(name);
+        if (window)
+            window->panel->say(text);
+        tell(text.toHtmlEscaped());
+        return;
+    }
     const QString folder = Settings::pictures();
     QString file = name;
     file.replace(QRegularExpression("[/\\\\:]"), "-");
@@ -842,10 +853,15 @@ void MainWindow::savePicture(const QString &name, const QImage &image, GuestWind
 
 void MainWindow::saved(const QString &path)
 {
+    tell(tr("Saved %1. <a href=\"%2\">Open the folder</a>")
+             .arg(QFileInfo(path).fileName().toHtmlEscaped(),
+                  QUrl::fromLocalFile(QFileInfo(path).absolutePath()).toString(QUrl::FullyEncoded)));
+}
+
+void MainWindow::tell(const QString &html)
+{
     statusBar()->clearMessage();
-    m_saved->setText(tr("Saved %1. <a href=\"%2\">Open the folder</a>")
-                         .arg(QFileInfo(path).fileName().toHtmlEscaped(),
-                              QUrl::fromLocalFile(QFileInfo(path).absolutePath()).toString(QUrl::FullyEncoded)));
+    m_saved->setText(html);
     const QString now = m_saved->text();
     QTimer::singleShot(20000, this, [this, now] {
         if (m_saved->text() == now)

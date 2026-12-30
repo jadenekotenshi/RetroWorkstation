@@ -38,7 +38,7 @@ signals:
     void pause();
     void reset();
     void powerOff();
-    void screenshot();
+    void screenshot(bool copy);
 protected:
     void closeEvent(QCloseEvent *e) override;
 private:

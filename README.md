@@ -130,7 +130,7 @@ The row above the tabs is for the running guest, also when it has a window of it
 - **CD** and **Floppy**, one button for each drive, show what is in it and have
   Insert and Eject. With several CD drives, each says where it is: `SCSI 5` is SCSI ID 5,
   `IDE 1:0` the first drive on the second channel. lemu adds some drives by itself.
-- **Screenshot** saves a PNG in `Pictures/RetroWorkstation`.
+- **Screenshot** saves a PNG in `Pictures/RetroWorkstation`, or copies the picture to the clipboard.
 - **Send keys** presses combinations your keyboard lacks or your computer keeps for itself:
   Stop-A on a Sun, Ctrl-Alt-Del on a PC, the power key of a NeXT. "Other keys" takes any,
   such as `ctrl+alt+f2`.

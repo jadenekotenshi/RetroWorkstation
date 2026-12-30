@@ -48,8 +48,9 @@ private:
     void raiseWindow(const QString &dir);
     void trashVm();
     void fillMedia();
-    void takePicture(GuestWindow *window = nullptr);
-    void savePicture(const QString &name, const QImage &image, GuestWindow *window);
+    void takePicture(bool copy, GuestWindow *window = nullptr);
+    void savePicture(const QString &name, const QImage &image, bool copy, GuestWindow *window);
+    void tell(const QString &html);
     void saved(const QString &path);
     void openSettings();
     Vm *current();
@@ -75,5 +76,5 @@ private:
     QVBoxLayout *m_detail;
     QPushButton *m_full;
     bool m_fit = false;                   // size the window to the guest once
-    QAction *m_start, *m_pause, *m_button, *m_reset, *m_off, *m_edit, *m_export, *m_undock, *m_open, *m_trash, *m_mediaAction, *m_shot, *m_keysAction;
+    QAction *m_start, *m_pause, *m_button, *m_reset, *m_off, *m_edit, *m_export, *m_undock, *m_open, *m_trash, *m_mediaAction, *m_shot, *m_copyShot, *m_keysAction;
 };

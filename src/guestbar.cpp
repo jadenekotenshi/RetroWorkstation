@@ -106,7 +106,11 @@ GuestBar::GuestBar(QWidget *parent) : QWidget(parent)
         return b;
     };
     m_shot = button(tr("Screenshot"));
-    connect(m_shot, &QPushButton::clicked, this, &GuestBar::screenshot);
+    auto *shot = new QMenu(m_shot);
+    m_shot->setMenu(shot);
+    shot->addAction(tr("Save to a file"), this, [this] { emit screenshot(false); });
+    shot->addAction(tr("Copy to the clipboard"), this, [this] { emit screenshot(true); });
+    connect(shot, &QMenu::aboutToShow, this, &GuestBar::aboutToAsk);
     m_keys = button(tr("Send keys"));
     auto *menu = new QMenu(m_keys);
     m_keys->setMenu(menu);
@@ -131,7 +135,7 @@ void GuestBar::show(const Vm &vm, Runner *r)
     if (isHidden())
         return;
     m_shot->setEnabled(r->full());
-    m_shot->setToolTip(r->full() ? tr("Save a picture of the guest's screen")
+    m_shot->setToolTip(r->full() ? tr("Save or copy a picture of the guest's screen")
                                  : tr("%1 cannot give RetroWorkstation a picture of its screen").arg(Engine::label(vm.engine)));
     m_keys->setToolTip(tr("Press keys in the guest that this keyboard does not have, or that this computer keeps for itself"));
     // The window may be closed before the answer comes.

@@ -15,6 +15,7 @@
 #include "wizard.h"
 #include <QAction>
 #include <QElapsedTimer>
+#include <QClipboard>
 #include <QHeaderView>
 #include <QLocalSocket>
 #include <QLocalServer>
@@ -806,14 +807,35 @@ private slots:
             QCOMPARE(saved.readAll(), json);
 
             const QDir pictures(tmp.path() + "/pictures");
-            button("Screenshot")->click();      // from the Screen tab
+            const auto shoot = [&](const char *how) {
+                for (QAction *a : qobject_cast<QPushButton *>(button("Screenshot"))->menu()->actions())
+                    if (a->text() == how)
+                        return a->trigger();
+                QFAIL("not in the menu");
+            };
+            shoot("Save to a file");            // from the Screen tab
             QTRY_COMPARE(pictures.entryList({"PC- a-b *.png"}).size(), 1);
             m.findChild<QTabWidget *>()->setCurrentIndex(1);
-            button("Screenshot")->click();      // from lemu
+            shoot("Save to a file");            // from lemu
             QTRY_COMPARE(pictures.entryList({"PC- a-b *.png"}).size(), 2);
             for (const QString &f : pictures.entryList({"*.png"})) {
                 const QImage i(pictures.filePath(f));
                 QVERIFY(i.width() >= 640 && i.height() >= 350);
+            }
+            if (QGuiApplication::platformName() == "offscreen") {   // else it is the user's own clipboard
+                auto *clip = QGuiApplication::clipboard();
+                for (int tab : {0, 1}) {        // from lemu, then as shown
+                    clip->clear();
+                    m.findChild<QTabWidget *>()->setCurrentIndex(1 - tab);
+                    shoot("Copy to the clipboard");
+                    QTRY_VERIFY(clip->image().width() >= 640 && clip->image().height() >= 350);
+                }
+                QCOMPARE(pictures.entryList({"*.png"}).size(), 2);      // no file
+                shot(&m, "copied");
+                auto *menu = qobject_cast<QPushButton *>(button("Screenshot"))->menu();
+                menu->popup(button("Screenshot")->mapToGlobal(QPoint(0, 30)));
+                shot(menu, "shot-menu");
+                menu->close();
             }
             m.findChild<QTabWidget *>()->setCurrentIndex(0);
 
