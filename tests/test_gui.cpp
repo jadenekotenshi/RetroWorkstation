@@ -187,9 +187,16 @@ private slots:
     }
     // RW_TEST_LIBRARY: a library whose VMs are all looked at, and not changed.
     void everyVm() {
-        const QString library = qEnvironmentVariable("RW_TEST_LIBRARY"), before = Settings::library();
-        if (library.isEmpty())
+        const QString real = qEnvironmentVariable("RW_TEST_LIBRARY"), before = Settings::library();
+        if (real.isEmpty())
             QSKIP("RW_TEST_LIBRARY is not set");
+        // Copies of the settings: a second look at a running VM would take its record away.
+        const QString library = tmp.path() + "/every";
+        for (const QString &d : QDir(real).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+            if (QFile::exists(real + '/' + d + "/vm.json")) {
+                QVERIFY(QDir().mkpath(library + '/' + d));
+                QVERIFY(QFile::copy(real + '/' + d + "/vm.json", library + '/' + d + "/vm.json"));
+            }
         Settings::setLibrary(library);
         {
             MainWindow m;
