@@ -244,7 +244,11 @@ private slots:
         QCOMPARE(QFileInfo(next.path("Rev_3.3_v74.bin")).size(), 3);
         QVERIFY(next.missing().isEmpty());
         make("hppa/hpux1020", "HP-UX 10.20");
-        make("sun4m/sol251", "Solaris 2.5.1");
+        const Vm sun = make("sun4m/sol251", "Solaris 2.5.1");
+        QFile nv(sun.path("nvram.bin"));
+        QVERIFY(nv.open(QIODevice::ReadOnly));
+        QCOMPARE(nv.readAll(), sun.options.newNvram(8192));
+        QVERIFY(sun.options.newNvram(8192).contains("disk net"));
         // qcow2 has the disk's size at byte 24, big endian
         const auto gb = [](const QString &file) {
             QFile f(file);

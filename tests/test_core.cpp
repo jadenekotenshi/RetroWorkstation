@@ -123,6 +123,26 @@ private slots:
             }
         }
     }
+    // The settings NeXTSTEP and OPENSTEP hang or lose the mouse without
+    void nextstepSettings() {
+        int pcs = 0, suns = 0;
+        for (const Template &t : all) {
+            if (!t.id.startsWith("nextstep/"))
+                continue;
+            QStringList v;
+            for (const Option &o : t.options)
+                v << o.value;
+            if (t.arch == "i386") {
+                ++pcs;
+                QVERIFY2(v.contains("i8042.mouse-throttle=on") && v.contains("isa-i8259.cascade-drop=on"), qPrintable(t.id));
+            } else if (t.arch == "sparc") {
+                ++suns;
+                QVERIFY2(v.contains("sysbus-esp.irq-latency-us=250"), qPrintable(t.id));
+                QVERIFY2(!v.filter("scsi-hd,scsi-id=3,").isEmpty(), qPrintable(t.id));     // the PROM's disk
+            }
+        }
+        QVERIFY(pcs >= 5 && suns == 4);
+    }
     void roles() {
         QHash<QString, FileRef> f;
         const OptionList o = of("sun4m/sol21");
@@ -130,6 +150,11 @@ private slots:
             f[r.path] = r;
         QCOMPARE(f["nvram.bin"].role, FileRef::Nvram);
         QCOMPARE(f["nvram.bin"].blankSize, 8192);
+        // Sun's PROM starts from the network on an empty one
+        const QByteArray sun = o.newNvram(8192);
+        QCOMPARE(sun.size(), 8192);
+        QVERIFY(sun.contains("disk net"));
+        QCOMPARE(of("next/ns33turbocolor").newNvram(64), QByteArray(64, 0));
         QCOMPARE(f["sol21.qcow2"].role, FileRef::Disk);
         QCOMPARE(f["ss20-obp-2.25.bin"].role, FileRef::Firmware);
         QVERIFY(!of("jensen/osf32c").files("alpha").first().path.isEmpty());

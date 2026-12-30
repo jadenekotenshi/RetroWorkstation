@@ -464,6 +464,16 @@ static bool isRemoteName(const QString &f)      // nbd:, fat:, json: - not a fil
     return re.match(f).hasMatch();
 }
 
+QByteArray OptionList::newNvram(int size) const
+{
+    // Sun's OpenBoot of the SS-20 turns its diagnostic switch on when it finds an
+    // empty NVRAM, and then starts from the network. This one has its other defaults.
+    if (size == 8192 && value("bios") == "ss20-obp-2.25.bin")
+        if (QFile f(":/templates/ss20-nvram.bin"); f.open(QIODevice::ReadOnly))
+            return f.readAll();
+    return QByteArray(size, 0);
+}
+
 QList<FileRef> OptionList::files(const QString &arch) const
 {
     QList<FileRef> out;

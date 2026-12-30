@@ -83,6 +83,7 @@ public:
     QStringList arguments() const;
 
     QList<FileRef> files(const QString &arch = {}) const;
+    QByteArray newNvram(int size) const;            // what a new NVRAM file starts with
     void setFile(const FileRef &ref, const QString &path);
     // The arch tells what a -drive without if= is on this machine.
     QList<DriveInfo> drives(const QString &arch = {}) const;

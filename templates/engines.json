@@ -879,7 +879,7 @@
    "family": "SPARCstation (sun4m)",
    "arch": "sparc",
    "summary": "NeXTSTEP 3.3 for SPARC on a SPARCstation 20 (512 MB, CG14 graphics, SCSI disk, Lance network)",
-   "notes": "To install, put the NeXTSTEP 3.3 RISC CD in the drive and type 'boot cdrom' at the PROM's ok prompt; Stop-A gets you there. Once installed, 'boot disk' starts it. The PROM reports 448 MB, as the CG14 takes a memory slot. The screen size is the g option, such as 1152x900x24, 1280x1024x24 or 1600x1280x24. The esp irq-latency-us setting is needed: without it the installer hangs at 'Preparing disk'. It makes many small disk operations slow. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "notes": "To install, put the NeXTSTEP 3.3 RISC CD in the drive and type 'boot cdrom' at the PROM's ok prompt; Stop-A gets you there. Once installed, the PROM starts the disk by itself. The PROM reports 448 MB, as the CG14 takes a memory slot. The screen size is the g option, such as 1152x900x24, 1280x1024x24 or 1600x1280x24. The esp irq-latency-us setting is needed: without it the system hangs, often while it installs. 250 is the recommended value; if it still hangs, try 500. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
    "unixzoo": "",
    "engine": "",
    "settings": {},
@@ -911,7 +911,7 @@
     ],
     [
      "device",
-     "scsi-hd,scsi-id=0,drive=hd0,vendor=SUN,product=SST31200N,removable=off,dpofua=off"
+     "scsi-hd,scsi-id=3,drive=hd0,vendor=SUN,product=SST31200N,removable=off,dpofua=off"
     ],
     [
      "drive",
@@ -931,7 +931,7 @@
     ],
     [
      "global",
-     "sysbus-esp.irq-latency-us=500"
+     "sysbus-esp.irq-latency-us=250"
     ],
     [
      "nic",
@@ -946,7 +946,7 @@
    "family": "SPARCstation (sun4m)",
    "arch": "sparc",
    "summary": "OPENSTEP 4.0 for SPARC on a SPARCstation 20 (512 MB, CG14 graphics, SCSI disk, Lance network)",
-   "notes": "To install, put the OPENSTEP 4.0 CD in the drive and type 'boot cdrom' at the PROM's ok prompt; Stop-A gets you there. Once installed, 'boot disk' starts it. The PROM reports 448 MB, as the CG14 takes a memory slot. The screen size is the g option, such as 1152x900x24, 1280x1024x24 or 1600x1280x24. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "notes": "To install, put the OPENSTEP 4.0 CD in the drive and type 'boot cdrom' at the PROM's ok prompt; Stop-A gets you there. Once installed, the PROM starts the disk by itself. The PROM reports 448 MB, as the CG14 takes a memory slot. The screen size is the g option, such as 1152x900x24, 1280x1024x24 or 1600x1280x24. The esp irq-latency-us setting is needed: without it the system hangs, often while it installs. 250 is the recommended value; if it still hangs, try 500. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
    "unixzoo": "",
    "engine": "",
    "settings": {},
@@ -978,7 +978,7 @@
     ],
     [
      "device",
-     "scsi-hd,scsi-id=0,drive=hd0,vendor=SUN,product=SST31200N,removable=off,dpofua=off"
+     "scsi-hd,scsi-id=3,drive=hd0,vendor=SUN,product=SST31200N,removable=off,dpofua=off"
     ],
     [
      "drive",
@@ -997,6 +997,10 @@
      "sysbus-m48t08.drive=nvram"
     ],
     [
+     "global",
+     "sysbus-esp.irq-latency-us=250"
+    ],
+    [
      "nic",
      "user,model=lance"
     ]
@@ -1009,7 +1013,7 @@
    "family": "SPARCstation (sun4m)",
    "arch": "sparc",
    "summary": "OPENSTEP 4.1 for SPARC on a SPARCstation 20 (512 MB, CG14 graphics, SCSI disk, Lance network)",
-   "notes": "To install, put the OPENSTEP 4.1 CD in the drive and type 'boot cdrom' at the PROM's ok prompt; Stop-A gets you there. Once installed, 'boot disk' starts it. The PROM reports 448 MB, as the CG14 takes a memory slot. The screen size is the g option, such as 1152x900x24, 1280x1024x24 or 1600x1280x24. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "notes": "To install, put the OPENSTEP 4.1 CD in the drive and type 'boot cdrom' at the PROM's ok prompt; Stop-A gets you there. Once installed, the PROM starts the disk by itself. The PROM reports 448 MB, as the CG14 takes a memory slot. The screen size is the g option, such as 1152x900x24, 1280x1024x24 or 1600x1280x24. The esp irq-latency-us setting is needed: without it the system hangs, often while it installs. 250 is the recommended value; if it still hangs, try 500. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
    "unixzoo": "",
    "engine": "",
    "settings": {},
@@ -1041,7 +1045,7 @@
     ],
     [
      "device",
-     "scsi-hd,scsi-id=0,drive=hd0,vendor=SUN,product=SST31200N,removable=off,dpofua=off"
+     "scsi-hd,scsi-id=3,drive=hd0,vendor=SUN,product=SST31200N,removable=off,dpofua=off"
     ],
     [
      "drive",
@@ -1060,6 +1064,10 @@
      "sysbus-m48t08.drive=nvram"
     ],
     [
+     "global",
+     "sysbus-esp.irq-latency-us=250"
+    ],
+    [
      "nic",
      "user,model=lance"
     ]
@@ -1072,7 +1080,7 @@
    "family": "SPARCstation (sun4m)",
    "arch": "sparc",
    "summary": "OPENSTEP 4.2 for SPARC on a SPARCstation 20 (512 MB, CG14 graphics, SCSI disk, Lance network)",
-   "notes": "To install, put the OPENSTEP 4.2 CD in the drive and type 'boot cdrom' at the PROM's ok prompt; Stop-A gets you there. Once installed, 'boot disk' starts it. The PROM reports 448 MB, as the CG14 takes a memory slot. The screen size is the g option, such as 1152x900x24, 1280x1024x24 or 1600x1280x24. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
+   "notes": "To install, put the OPENSTEP 4.2 CD in the drive and type 'boot cdrom' at the PROM's ok prompt; Stop-A gets you there. Once installed, the PROM starts the disk by itself. The PROM reports 448 MB, as the CG14 takes a memory slot. The screen size is the g option, such as 1152x900x24, 1280x1024x24 or 1600x1280x24. The esp irq-latency-us setting is needed: without it the system hangs, often while it installs. 250 is the recommended value; if it still hangs, try 500. With this private network the first start can wait a long time at the network step: Ctrl-C skips it.",
    "unixzoo": "",
    "engine": "",
    "settings": {},
@@ -1104,7 +1112,7 @@
     ],
     [
      "device",
-     "scsi-hd,scsi-id=0,drive=hd0,vendor=SUN,product=SST31200N,removable=off,dpofua=off"
+     "scsi-hd,scsi-id=3,drive=hd0,vendor=SUN,product=SST31200N,removable=off,dpofua=off"
     ],
     [
      "drive",
@@ -1121,6 +1129,10 @@
     [
      "global",
      "sysbus-m48t08.drive=nvram"
+    ],
+    [
+     "global",
+     "sysbus-esp.irq-latency-us=250"
     ],
     [
      "nic",

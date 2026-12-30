@@ -617,7 +617,7 @@ void NewVmWizard::accept()
     QList<Copy> copies;
     struct NewDisk { QString path, format; double gb; };
     QList<NewDisk> disks;
-    struct Zeroed { QString path; int size; };
+    struct Zeroed { QString path; QByteArray content; };
     QList<Zeroed> blanks;
     // Options are changed in place, never added or removed, so refs stay right.
     const auto driveAt = [&](int option) {
@@ -641,7 +641,7 @@ void NewVmWizard::accept()
             }
             disks << NewDisk{v.path(name), fmt, r.gigabytes()};
         } else if (a == FilesPage::Blank)
-            blanks << Zeroed{v.path(r.ref.path), r.ref.blankSize};
+            blanks << Zeroed{v.path(r.ref.path), v.options.newNvram(r.ref.blankSize)};
         else if (a == FilesPage::Empty)
             v.options.setDriveFile(driveAt(r.ref.option), {}, {});
         else if (a == FilesPage::Use && media) {
@@ -702,7 +702,7 @@ void NewVmWizard::accept()
         for (const Zeroed &b : blanks) {
             QDir().mkpath(QFileInfo(b.path).path());
             QFile f(b.path);
-            if (!f.open(QIODevice::WriteOnly) || !f.resize(b.size))
+            if (!f.open(QIODevice::WriteOnly) || f.write(b.content) != b.content.size())
                 return tr("Cannot write %1: %2").arg(b.path, f.errorString());
         }
         for (const NewDisk &d : disks)
