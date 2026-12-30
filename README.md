@@ -120,6 +120,14 @@ To choose where a disk or CD drive is, select it under Edit > Storage and pick i
 position. Positions in use say by what, and choosing one swaps the two drives. Drives the machine
 places in another way, such as virtio disks, have no such choice.
 
+PC guests can use this computer's own CPU instead of an emulated one, if that is an Intel or AMD
+CPU and your lemu has KVM, WHPX or HVF: Edit > General > Run the CPU. It is off unless you
+choose it, because it is not always faster. On a Ryzen 9800X3D with WHPX, calculations ran 4 to 25
+times as fast, but each use of a device took some 12 microseconds, over 80 times as long as emulated.
+NeXTSTEP 3.3 reached its login window in 52 seconds, against 35 emulated. For WHPX, turn on
+"Windows Hypervisor Platform" in Windows' optional features. Where the choice is not possible,
+the VM is emulated.
+
 Each VM is a folder in `~/RetroWorkstation` with `vm.json`, its files and `lemu.log`.
 Drag the VMs in the list to put them in the order you like.
 

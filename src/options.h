@@ -81,6 +81,12 @@ public:
     QString value(const QString &name) const;
     void setValue(const QString &name, const QString &value);   // empty removes
     QStringList arguments() const;
+    // The accelerator that runs the guest on the computer's own processor, or
+    // empty when it is emulated. With one, emulation stays as the second choice,
+    // which lemu takes where the first is missing.
+    QString direct() const;
+    void setDirect(const QString &accel);
+    static QStringList directAccels() { return {"kvm", "hvf", "whpx", "nvmm"}; }
 
     QList<FileRef> files(const QString &arch = {}) const;
     QByteArray newNvram(int size) const;            // what a new NVRAM file starts with

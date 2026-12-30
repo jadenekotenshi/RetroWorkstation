@@ -60,9 +60,10 @@ private:
     QStackedWidget *m_pages;
     // general
     QLineEdit *m_name, *m_emulator, *m_memory, *m_screen, *m_boot, *m_clock;
-    QComboBox *m_machine, *m_cpu, *m_vga, *m_display, *m_place;
+    QComboBox *m_machine, *m_cpu, *m_vga, *m_display, *m_place, *m_direct;
     QSpinBox *m_smp;
-    QLabel *m_lemuNote;
+    QLabel *m_lemuNote, *m_directNote;
+    void fillDirect();
     // emulator
     QComboBox *m_engine;
     QLineEdit *m_engineProgram;

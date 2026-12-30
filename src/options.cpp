@@ -150,6 +150,35 @@ void OptionList::setValue(const QString &name, const QString &value)
         insert(name == "M" ? 0 : qMin<int>(size(), find("M") + 1), Option{name, value, true});
 }
 
+static bool isDirect(const Option &o)
+{
+    return o.name == "enable-kvm" || (o.name == "accel" && OptionList::directAccels().contains(Props(o.value).type()));
+}
+
+QString OptionList::direct() const
+{
+    for (const Option &o : *this)
+        if (isDirect(o))
+            return o.name == "enable-kvm" ? "kvm" : Props(o.value).type();
+    return {};
+}
+
+void OptionList::setDirect(const QString &accel)
+{
+    const bool was = removeIf(isDirect) > 0;
+    if (accel.isEmpty()) {
+        if (was)
+            removeIf([](const Option &o) { return o.name == "accel" && o.value == "tcg"; });
+        return;
+    }
+    int at = find("accel");
+    if (at < 0) {
+        at = qMax(find("M"), find("cpu")) + 1;
+        insert(at, {"accel", "tcg"});
+    }
+    insert(at, {"accel", accel});
+}
+
 QStringList OptionList::arguments() const
 {
     QStringList out;

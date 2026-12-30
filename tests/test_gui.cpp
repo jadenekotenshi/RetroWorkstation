@@ -13,6 +13,7 @@
 #include "settingsdialog.h"
 #include "ui.h"
 #include "wizard.h"
+#include <QStandardItemModel>
 #include <QAction>
 #include <QElapsedTimer>
 #include <QClipboard>
@@ -398,6 +399,70 @@ private slots:
         QCOMPARE(can(b, bridge), real->netdevs.contains(bridge));
 #ifdef Q_OS_WIN
         QVERIFY(!can(b, "bridge"));
+#endif
+    }
+    void directCpu() {
+        const Emulators emus = Settings::emulators();
+        const QString plain = emus.find("i386", "pc");
+        if (plain.isEmpty())
+            QSKIP("no lemu for i386");
+        Vm v;
+        v.arch = "i386";
+        v.options = OptionList{{"M", "pc,usb=off"}, {"m", "64"}};
+        const bool can = !emus.findDirect("i386", "pc").isEmpty();
+        {
+            Editor e(v);
+            e.show();
+            auto *c = e.findChild<QComboBox *>("direct");
+            QVERIFY(c && c->isVisible());
+            QCOMPARE(c->currentText(), "Emulated");
+            QCOMPARE(c->count(), 2);
+            QCOMPARE(qobject_cast<QStandardItemModel *>(c->model())->item(1)->isEnabled(), can);
+            qInfo() << c->itemText(1) << emus.findDirect("i386", "pc");
+            if (can) {
+                c->setCurrentIndex(1);
+                emit c->activated(1);
+                QVERIFY(!e.vm.options.direct().isEmpty());
+                QCOMPARE(e.vm.options.value("cpu"), "qemu32");
+                QCOMPARE(Engine::program(e.vm, emus), emus.findDirect("i386", "pc", e.vm.options.direct()));
+                QCOMPARE(c->currentIndex(), 1);
+            }
+            shot(&e, "direct-cpu");
+        }
+        // set on another computer: said to be impossible here, and kept
+        v.options.setDirect("nvmm");
+        QCOMPARE(Engine::program(v, emus), plain);
+        Editor e(v);
+        e.show();
+        auto *c = e.findChild<QComboBox *>("direct");
+        QCOMPARE(c->currentData().toString(), "nvmm");
+        QVERIFY(c->currentText().contains("not possible here"));
+        c->setCurrentIndex(0);
+        emit c->activated(0);
+        QVERIFY(e.vm.options.direct().isEmpty());
+        Vm sun;
+        sun.arch = "sparc";
+        Editor s(sun);
+        s.show();
+        QVERIFY(!s.findChild<QComboBox *>("direct")->isVisible());
+#ifndef Q_OS_WIN
+        // only qemu-system-x86_64 has one, as in lemu for Windows
+        QTemporaryDir d;
+        const QString fake = d.filePath("qemu-system-x86_64");
+        QFile f(fake);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("#!/bin/sh\n[ \"$*\" = '-accel help' ] && printf 'Accelerators:\\ntcg\\nwhpx\\n' && exit\nexec " + shellQuote(plain).toUtf8() + " \"$@\"\n");
+        f.close();
+        f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const Emulators more(QStringList{d.path()} + emus.folders);
+        QCOMPARE(directAccels(fake), QStringList{"whpx"});
+        QCOMPARE(more.findDirect("i386", "pc"), fake);
+        QCOMPARE(more.findDirect("i386", "pc", "kvm"), QString());
+        QCOMPARE(more.findDirect("sparc", "SS-20"), QString());
+        v.options.setDirect("whpx");
+        QCOMPARE(Engine::program(v, more), fake);
+        v.options.setDirect("");
+        QCOMPARE(Engine::program(v, more), plain);
 #endif
     }
     // Two sun4u machines: a system goes from one to the other with its settings.

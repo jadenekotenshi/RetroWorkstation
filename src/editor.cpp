@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "editor.h"
 #include "engine.h"
+#include <QFileInfo>
+#include <QStandardItemModel>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -79,7 +81,7 @@ void Editor::lock()
         t->setReadOnly();
     for (QTableWidget *t : {m_network->forwards, m_options})
         t->setEditTriggers(QTableWidget::NoEditTriggers);
-    for (QComboBox *c : {m_machine, m_cpu, m_vga, m_display, m_place, m_engine, m_network->backend, m_network->model}) {
+    for (QComboBox *c : {m_machine, m_cpu, m_direct, m_vga, m_display, m_place, m_engine, m_network->backend, m_network->model}) {
         QPalette p = c->palette();              // there to be read, so not faint
         for (QPalette::ColorRole r : {QPalette::Text, QPalette::ButtonText, QPalette::WindowText})
             p.setColor(QPalette::Disabled, r, p.color(QPalette::Active, r));
@@ -105,7 +107,10 @@ void Editor::showDiscs(const QString &text)
 
 void Editor::findLemu()
 {
-    const QString own = vm.emulator, found = m_emus.find(vm.arch, vm.machine());
+    Vm plain = vm;
+    plain.engine.clear();
+    plain.emulator.clear();
+    const QString own = vm.emulator, found = Engine::program(plain, m_emus);
     QString error;
     m_lemu = Lemu::probe(own.isEmpty() ? found : vm.path(own), &error);
     m_emulator->setPlaceholderText(found.isEmpty() ? tr("none found for %1").arg(archLabel(vm.arch)) : found);
@@ -134,6 +139,7 @@ void Editor::refresh()
         const Machine *m = m_lemu ? m_lemu->machine(vm.machine()) : nullptr;
         m_smp->setMaximum(qMax(m ? m->maxCpus : 255, m_smp->value()));
         fill(m_cpu, m_lemu ? m_lemu->cpus : QStringList(), vm.options.value("cpu"));
+        fillDirect();
         fill(m_vga, m_lemu ? m_lemu->vgas : QStringList(), vm.options.value("vga"));
         fill(m_display, m_lemu ? m_lemu->displays : QStringList(), vm.display);
         m_screen->setText(vm.options.value("g"));
@@ -163,6 +169,32 @@ void Editor::refresh()
     case 7: m_notes->setPlainText(vm.notes); break;
     }
     m_loading = false;
+}
+
+void Editor::fillDirect()
+{
+    if (vm.arch != "i386" && vm.arch != "x86_64")
+        return;
+    const QString now = vm.options.direct();
+    const auto name = [](const QString &a) { return a == "hvf" ? QString("Hypervisor.framework") : a.toUpper(); };
+    QStringList can = directAccels(vm.emulator.isEmpty() ? m_emus.findDirect(vm.arch, vm.machine()) : vm.path(vm.emulator));
+    m_direct->clear();
+    m_direct->addItem(tr("Emulated"), "");
+    for (const QString &a : can)
+        m_direct->addItem(tr("On this computer's CPU (%1)").arg(name(a)), a);
+    const auto grey = [this](const QString &text, const QString &a) {
+        m_direct->addItem(text, a);
+        qobject_cast<QStandardItemModel *>(m_direct->model())->item(m_direct->count() - 1)->setEnabled(false);
+    };
+    if (!now.isEmpty() && !can.contains(now))
+        grey(tr("On the computer's CPU (%1; not possible here, so emulated)").arg(name(now)), now);
+    else if (can.isEmpty())
+        grey(QSysInfo::currentCpuArchitecture() != "x86_64" ? tr("On this computer's CPU (needs an Intel or AMD computer)")
+#ifdef Q_OS_LINUX
+             : !QFileInfo("/dev/kvm").isWritable() ? tr("On this computer's CPU (needs access to /dev/kvm)")
+#endif
+             : tr("On this computer's CPU (this lemu cannot)"), "-");
+    m_direct->setCurrentIndex(qMax(0, m_direct->findData(now)));
 }
 
 // ---- general
@@ -209,6 +241,17 @@ QWidget *Editor::generalPage()
     f->addRow(tr("Memory in MB:"), m_memory);
     f->addRow(tr("CPUs:"), m_smp);
     f->addRow(tr("CPU model:"), m_cpu);
+    m_direct = new QComboBox;
+    m_direct->setObjectName("direct");
+    m_directNote = new QLabel(tr("This computer's CPU calculates several times faster than an emulated one. But each use of a disk, "
+                                 "graphics or other device can take much longer, so a system may start more slowly. Try both."));
+    m_directNote->setWordWrap(true);
+    f->addRow(tr("Run the CPU:"), m_direct);
+    f->addRow(QString(), m_directNote);
+    if (vm.arch != "i386" && vm.arch != "x86_64") {     // needs a guest with this computer's kind of CPU
+        f->setRowVisible(m_direct, false);
+        f->setRowVisible(m_directNote, false);
+    }
     f->addRow(tr("Graphics card:"), m_vga);
     f->addRow(tr("Screen size:"), m_screen);
     f->addRow(tr("Boot order:"), m_boot);
@@ -239,6 +282,16 @@ QWidget *Editor::generalPage()
     };
     choice(m_cpu, "cpu");
     choice(m_vga, "vga");
+    connect(m_direct, &QComboBox::activated, this, [this] {
+        const QString accel = m_direct->currentData().toString();
+        if (accel == vm.options.direct())
+            return;
+        vm.options.setDirect(accel);
+        if (!accel.isEmpty() && vm.arch == "i386" && vm.options.value("cpu").isEmpty())
+            vm.options.setValue("cpu", "qemu32");       // qemu-system-x86_64 would make it a 64-bit one
+        findLemu();
+        refresh();
+    });
     connect(m_display, &QComboBox::currentTextChanged, this, [this](const QString &t) {
         if (!m_loading)
             vm.display = t.trimmed();

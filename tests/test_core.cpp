@@ -32,6 +32,31 @@ class TestCore : public QObject {
         return {};
     }
 private slots:
+    // Running the guest on the computer's CPU, with emulation as the second choice.
+    void directCpu() {
+        OptionList o{{"M", "pc,usb=off"}, {"cpu", "pentium"}, {"m", "64"}};
+        const OptionList before = o;
+        QVERIFY(o.direct().isEmpty());
+        o.setDirect("");
+        QVERIFY(o == before);
+        o.setDirect("whpx");
+        QCOMPARE(o.direct(), "whpx");
+        QCOMPARE(o.arguments().join(' '), "-M pc,usb=off -cpu pentium -accel whpx -accel tcg -m 64");
+        o.setDirect("kvm");
+        QCOMPARE(o.arguments().join(' '), "-M pc,usb=off -cpu pentium -accel kvm -accel tcg -m 64");
+        o.setDirect("");
+        QVERIFY(o == before);
+        OptionList t{{"M", "pc"}, {"accel", "tcg,thread=multi"}};      // a template's own setting stays
+        const OptionList own = t;
+        t.setDirect("whpx");
+        QCOMPARE(t.arguments().join(' '), "-M pc -accel whpx -accel tcg,thread=multi");
+        t.setDirect("");
+        QVERIFY(t == own);
+        OptionList k{{"M", "pc"}, {"enable-kvm", "", false}};
+        QCOMPARE(k.direct(), "kvm");
+        k.setDirect("");
+        QCOMPARE(k.arguments().join(' '), "-M pc");
+    }
     void traffic() {
         const auto le = [](std::initializer_list<quint32> l) {
             QByteArray b;

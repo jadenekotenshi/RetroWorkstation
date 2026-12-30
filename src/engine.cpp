@@ -581,8 +581,13 @@ QString Engine::find(const QString &e, const Emulators &emus)
 QString Engine::program(const Vm &vm, const Emulators &emus)
 {
     // relative ones came with the VM
-    if (vm.engine.isEmpty())
-        return vm.emulator.isEmpty() ? emus.find(vm.arch, vm.machine()) : vm.path(vm.emulator);
+    if (vm.engine.isEmpty()) {
+        if (!vm.emulator.isEmpty())
+            return vm.path(vm.emulator);
+        const QString accel = vm.options.direct();
+        const QString p = accel.isEmpty() ? QString() : emus.findDirect(vm.arch, vm.machine(), accel);
+        return p.isEmpty() ? emus.find(vm.arch, vm.machine()) : p;
+    }
     return vm.engineProgram.isEmpty() ? find(vm.engine, emus) : vm.path(vm.engineProgram);
 }
 

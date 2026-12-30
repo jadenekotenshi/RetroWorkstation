@@ -38,6 +38,10 @@ private:
 // One short-lived lemu with no machine; returns each command's answer.
 QList<QJsonObject> askQmp(const QString &binary, const QList<QJsonObject> &commands, QString *error = nullptr);
 
+// What this binary can run a guest with on the computer's own processor: kvm,
+// hvf, whpx, nvmm. Usually none; the guest must have the same kind of processor.
+QStringList directAccels(const QString &binary);
+
 QString thisPlatform();                    // eg macos-arm64, as the lemu kits name it
 // For running a program that may come from an exported VM: then the libraries
 // it needs are in this folder, near it.
@@ -50,6 +54,9 @@ public:
     // qemu-system-<arch> in the folders, then in the folders below them, then PATH.
     // With a machine, the first one that has it, or else the first.
     QString find(const QString &arch, const QString &machine = {}) const;
+    // The one to run a PC directly with, by this accelerator or, if empty, any.
+    // For i386 that may be qemu-system-x86_64: often only that is built with one.
+    QString findDirect(const QString &arch, const QString &machine, const QString &accel = {}) const;
     bool has(const QString &arch, const QString &machine) const;
     QString tool(const QString &name, const QString &nextTo = {}) const;      // qemu-img
     QStringList arches() const;

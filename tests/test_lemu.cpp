@@ -87,8 +87,15 @@ private slots:
     }
     // The whole life of a VM, with a second Runner standing in for a
     // RetroWorkstation that was quit and opened again.
+    void run_data() {
+        QTest::addColumn<bool>("direct");
+        QTest::newRow("emulated") << false;
+        QTest::newRow("on this computer's CPU") << true;
+    }
     void run() {
-        const QString b = emus.find("i386");    // its BIOS waits for a disk; HP's powers off
+        QFETCH(bool, direct);
+        // its BIOS waits for a disk; HP's powers off
+        const QString b = direct ? emus.findDirect("i386", "pc") : emus.find("i386");
         if (b.isEmpty())
             QSKIP("no lemu for i386");
         QTemporaryDir tmp;
@@ -99,12 +106,21 @@ private slots:
         v.display = "none";
         v.options = {{"M", "pc", true}, {"m", "64", true}, {"nic", "none", true},
                      {"drive", "if=ide,index=2,media=cdrom,readonly=on", true}};
+        if (direct) {
+            v.options.setDirect(directAccels(b).value(0));
+            QCOMPARE(Engine::program(v, emus), b);
+        }
         QVERIFY(v.save());
         QString e;
         auto first = std::make_unique<Runner>(v.dir);
         QVERIFY2(start(*first, v, b, Lemu::probe(b)->launchArgs, &e), qPrintable(e));
         QVERIFY(!start(*first, v, b, Lemu::probe(b)->launchArgs, &e));
         QTRY_COMPARE_WITH_TIMEOUT(first->state(), Runner::Running, 8000);
+        if (direct) {                           // not fallen back to emulation
+            QFile log(v.dir + "/lemu.log");
+            QVERIFY(log.open(QIODevice::ReadOnly));
+            QVERIFY(!log.readAll().contains("falling back"));
+        }
         first->pause();
         QTRY_COMPARE(first->state(), Runner::Paused);
         first.reset();

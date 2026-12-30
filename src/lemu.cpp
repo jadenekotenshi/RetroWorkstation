@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "lemu.h"
+#include "options.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -257,6 +258,33 @@ QList<Property> Lemu::deviceProperties(const QString &device)
     return cache[device];
 }
 
+QStringList directAccels(const QString &binary)
+{
+    static QHash<QString, QStringList> known;
+    const QFileInfo fi(binary);
+    const QString key = fi.canonicalFilePath() + '@' + QString::number(fi.lastModified().toMSecsSinceEpoch());
+    if (binary.isEmpty() || !fi.isExecutable())
+        return {};
+    if (!known.contains(key)) {
+        QProcess p;
+        p.setProcessEnvironment(emulatorEnvironment(binary));
+        p.start(binary, {"-accel", "help"});
+        if (!p.waitForFinished(15000)) {
+            p.kill();
+            p.waitForFinished(1000);
+        }
+        QStringList l;
+        for (const QString &line : QString::fromUtf8(p.readAllStandardOutput()).remove('\r').split('\n'))
+            if (OptionList::directAccels().contains(line.trimmed()))
+                l << line.trimmed();
+        known[key] = l;
+    }
+    QStringList l = known[key];
+    if (!QFileInfo("/dev/kvm").isWritable())        // may change while this runs
+        l.removeAll("kvm");
+    return l;
+}
+
 QString thisPlatform()
 {
 #if defined(Q_OS_MACOS)
@@ -320,6 +348,25 @@ QString Emulators::find(const QString &arch, const QString &machine) const
             if (const auto q = Lemu::probe(bin); q && q->machine(machine))
                 return bin;
     return l.value(0);
+}
+
+QString Emulators::findDirect(const QString &arch, const QString &machine, const QString &accel) const
+{
+    if (arch != "i386" && arch != "x86_64")
+        return {};
+    const auto normal = Lemu::probe(find(arch, machine));
+    QStringList l = all("qemu-system-" + arch);
+    if (arch == "i386")
+        l << all("qemu-system-x86_64");
+    for (const QString &bin : l) {
+        const QStringList a = directAccels(bin);
+        if (accel.isEmpty() ? a.isEmpty() : !a.contains(accel))
+            continue;
+        const auto q = Lemu::probe(bin);
+        if (q && q->machine(machine) && (!normal || q->isLemu == normal->isLemu))
+            return bin;
+    }
+    return {};
 }
 
 bool Emulators::has(const QString &arch, const QString &machine) const
