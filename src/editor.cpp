@@ -391,10 +391,21 @@ QWidget *Editor::storagePage()
     auto *file = new QPushButton(tr("Choose file..."));
     auto *empty = new QPushButton(tr("Empty"));
     auto *del = new QPushButton(tr("Remove"));
+    m_position = new QComboBox;
+    m_position->setObjectName("position");
+    m_position->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    auto *where = new QHBoxLayout;
+    auto *whereLabel = new QLabel(tr("&Position of the selected drive:"));
+    whereLabel->setBuddy(m_position);
+    where->addWidget(whereLabel);
+    where->addWidget(m_position);
+    where->addStretch();
+    v->addLayout(where);
     v->addLayout(buttons({newDisk, oldDisk, cd, fd}));
     v->addLayout(buttons({file, empty, del}));
     auto *hint = new QLabel(tr("A new disk is attached the same way as the last one in the list. "
-                               "Removing a drive here never deletes its file."));
+                               "Removing a drive here never deletes its file. Choosing a position that is in use swaps the two drives. "
+                               "An installed system may only start with its disk at the position it was installed on."));
     hint->setWordWrap(true);
     hint->setObjectName("edits");
     v->addWidget(hint);
@@ -408,6 +419,10 @@ QWidget *Editor::storagePage()
         if (n < 0)
             QMessageBox::information(this, tr("RetroWorkstation"), tr("There is no free place left on this controller."));
         fillStorage();
+        const QList<DriveInfo> l = vm.options.drives(vm.arch);
+        for (int i = 0; i < l.size(); ++i)
+            if (l[i].drive == n)
+                m_drives->setCurrentItem(m_drives->topLevelItem(i));
     };
     connect(newDisk, &QPushButton::clicked, this, [=, this] {
         int n = 1;
@@ -422,14 +437,14 @@ QWidget *Editor::storagePage()
         if (!error.isEmpty())
             QMessageBox::warning(this, tr("RetroWorkstation"), error);
         else
-            added(vm.options.addDisk(d.fileName(), d.format()));
+            added(vm.options.addDisk(d.fileName(), d.format(), vm.arch));
     });
     connect(oldDisk, &QPushButton::clicked, this, [=, this] {
         const QString p = pickFile(this, FileRef::Disk);
         if (!p.isEmpty())
-            added(vm.options.addDisk(p, detectFormat(p)));
+            added(vm.options.addDisk(p, detectFormat(p), vm.arch));
     });
-    connect(cd, &QPushButton::clicked, this, [=, this] { added(vm.options.addCdrom({}, vm.cd)); });
+    connect(cd, &QPushButton::clicked, this, [=, this] { added(vm.options.addCdrom({}, vm.cd, vm.arch)); });
     connect(fd, &QPushButton::clicked, this, [=, this] { added(vm.options.addFloppy({}, {})); });
     const auto choose = [this] {
         const DriveInfo d = currentDrive();
@@ -459,8 +474,18 @@ QWidget *Editor::storagePage()
         file->setEnabled(d.drive >= 0);
         del->setEnabled(d.drive >= 0);
         empty->setEnabled(d.drive >= 0 && !d.file.isEmpty() && (d.role == FileRef::Cdrom || d.role == FileRef::Floppy));
+        fillPositions();
     };
     connect(m_drives, &QTreeWidget::currentItemChanged, this, update);
+    connect(m_position, &QComboBox::activated, this, [this](int n) {
+        const DriveInfo d = currentDrive();
+        const QList<Position> l = vm.options.positions(d, vm.arch, vm.engine);
+        if (d.drive < 0 || n < 0 || n >= l.size() || m_viewOnly)
+            return;
+        if (!l[n].current)
+            vm.options.setPosition(d, l[n], vm.arch);
+        fillStorage();
+    });
     update();
     return w;
 }
@@ -468,14 +493,40 @@ QWidget *Editor::storagePage()
 DriveInfo Editor::currentDrive() const
 {
     const int n = m_drives->indexOfTopLevelItem(m_drives->currentItem());
-    const QList<DriveInfo> l = vm.options.drives();
+    const QList<DriveInfo> l = vm.options.drives(vm.arch);
     return n >= 0 && n < l.size() ? l[n] : DriveInfo{};
+}
+
+void Editor::fillPositions()
+{
+    m_position->clear();
+    const DriveInfo d = currentDrive();
+    const QList<DriveInfo> all = vm.options.drives(vm.arch);
+    int now = -1;
+    const QList<Position> places = d.drive < 0 ? QList<Position>() : vm.options.positions(d, vm.arch, vm.engine);
+    const bool pairs = std::any_of(places.begin(), places.end(), [](const Position &p) { return p.unit == 1; });   // not SATA
+    for (const Position &p : places) {
+        QString text = p.place;
+        if (d.bus == DriveInfo::Ide && pairs)
+            text += p.unit ? tr(" (channel %1, slave)").arg(p.channel) : tr(" (channel %1, master)").arg(p.channel);
+        for (const DriveInfo &x : all)
+            if (x.drive == p.taken)
+                text += tr(" - swap with %1").arg(x.file.isEmpty() ? roleName(x.role) : QFileInfo(x.file).fileName());
+        if (p.current)
+            now = m_position->count();
+        m_position->addItem(text);
+    }
+    m_position->setEnabled(m_position->count() > 1 && !m_viewOnly);
+    if (!m_position->count() && d.drive >= 0)
+        m_position->addItem(tr("Set by the machine"));
+    m_position->setCurrentIndex(m_position->isEnabled() || now >= 0 ? now : 0);
 }
 
 void Editor::fillStorage()
 {
+    const int row = m_drives->indexOfTopLevelItem(m_drives->currentItem());
     m_drives->clear();
-    for (const DriveInfo &d : vm.options.drives()) {
+    for (const DriveInfo &d : vm.options.drives(vm.arch)) {
         const bool gone = !d.file.isEmpty() && !QFileInfo::exists(vm.path(d.file)) && !d.file.contains(':');
         auto *i = new QTreeWidgetItem(m_drives, {d.place, roleName(d.role),
                                                  d.file.isEmpty() ? tr("(empty)") : gone ? tr("%1 (not there)").arg(d.file) : d.file,
@@ -486,6 +537,8 @@ void Editor::fillStorage()
     }
     for (int c : {0, 1, 3})
         m_drives->resizeColumnToContents(c);
+    m_drives->setCurrentItem(m_drives->topLevelItem(qMax(0, qMin(row, m_drives->topLevelItemCount() - 1))));
+    fillPositions();
 }
 
 // ---- which emulator
@@ -882,7 +935,7 @@ QWidget *Editor::devicePage()
 void Editor::fillDevices(int select)
 {
     QSet<int> elsewhere;
-    for (const DriveInfo &d : vm.options.drives())
+    for (const DriveInfo &d : vm.options.drives(vm.arch))
         elsewhere << d.device;
     for (const NetInfo &n : vm.options.nics())
         elsewhere << n.device;

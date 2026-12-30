@@ -6,6 +6,7 @@
 #include <QJsonValue>
 #include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 
 Props::Props(const QString &text)
 {
@@ -160,14 +161,54 @@ QStringList OptionList::arguments() const
     return out;
 }
 
-// Machines where lemu makes a -drive without if= a SCSI disk.
-static bool scsiByDefault(const QString &arch, const QString &machine)
+// What lemu makes of a -drive without if= on this machine.
+static DriveInfo::Bus defaultBus(const QString &arch, const QString &machine, bool cd)
 {
-    static const QRegularExpression m68k("^(next|macii|q800|hp|atari-tt)"), ppc("^(40p|bebox|pseries|rs6k)"),
-        mips("^(magnum|pica61|rm200)");
-    return arch == "hppa" || arch == "ia64" || arch == "sparc" || machine == "ultra2"
-        || (arch == "m68k" && m68k.match(machine).hasMatch())
-        || (arch == "ppc" && ppc.match(machine).hasMatch()) || (arch.startsWith("mips") && mips.match(machine).hasMatch());
+    static const QRegularExpression m68k("^(next|macii|q800|hp|atari-?tt|tower32)"), ppc("^(40p|bebox|pseries|rs6k|7006)"),
+        mips("^(magnum|pica61|mips-jazz|r3kjazz|rs2030|(sni-)?rm[23]00|indy)"), arm("^(versatile|realview)"),
+        ide("^(lisa|macxl|tower1632|stride|malta|fuloong|loongson3|boston|mac99|g3beige|pegasos|amigaone|sam4|clipper)");
+    const auto is = [&](const QRegularExpression &re) { return re.match(machine).hasMatch(); };
+    if (arch == "ia64")
+        return machine == "hp-zx2000" || (cd && (machine == "hp-zx6000" || machine == "hp-i2000")) ? DriveInfo::Ide : DriveInfo::Scsi;
+    if (arch == "hppa" || arch == "sparc" || machine == "ultra2" || machine.startsWith("sequent") || (arch == "m68k" && is(m68k))
+        || (arch.startsWith("ppc") && is(ppc)) || (arch.startsWith("mips") && is(mips)) || (arch == "arm" && is(arm)))
+        return DriveInfo::Scsi;
+    if (((arch == "i386" || arch == "x86_64") && machine != "microvm")
+        || (arch == "sparc64" && (machine.isEmpty() || machine.startsWith("sun4u"))) || is(ide))
+        return DriveInfo::Ide;
+    return DriveInfo::Other;
+}
+
+// An SGI's SCSI controller has ID 0, all others have 7.
+static bool isSgi(const QString &arch, const QString &machine)
+{
+    return arch.startsWith("mips") && (machine.isEmpty() || machine.startsWith("indy"));
+}
+
+static QString placeName(DriveInfo::Bus bus, int channel, int unit)
+{
+    return bus == DriveInfo::Scsi ? QString("SCSI %1").arg(unit) : QString("IDE %1:%2").arg(channel).arg(unit);
+}
+
+QString OptionList::controller(const QString &group) const
+{
+    if (!group.isEmpty())
+        for (const Option &o : *this)
+            if (const Props p(o.value); o.name == "device" && p.has("id")
+                                            && (group == p.get("id") || group.startsWith(p.get("id") + '.')))
+                return p.type();
+    return {};
+}
+
+QPair<int, int> OptionList::ideShape(const QString &group) const
+{
+    static const QRegularExpression one("^(lisa|macxl)"), channel("^(a3|a4|a5|r140|riscpc|bebox|tower)");
+    const QString m = Props(value("M")).type();
+    if (group.isEmpty() ? m.contains("q35") : controller(group).contains("ahci"))
+        return {6, 1};                          // SATA: one drive on each port
+    if (group.isEmpty() && one.match(m).hasMatch())
+        return {1, 1};
+    return {group.isEmpty() && channel.match(m).hasMatch() ? 1 : 2, 2};
 }
 
 QList<DriveInfo> OptionList::drives(const QString &arch) const
@@ -175,7 +216,7 @@ QList<DriveInfo> OptionList::drives(const QString &arch) const
     QList<DriveInfo> out;
     QSet<QString> nvramIds;
     QHash<QString, int> users;
-    const bool usual = scsiByDefault(arch, Props(value("M")).type());
+    const QString machine = Props(value("M")).type();
     for (int i = 0; i < size(); ++i) {
         const Option &o = at(i);
         const Props p(o.value);
@@ -186,9 +227,9 @@ QList<DriveInfo> OptionList::drives(const QString &arch) const
             nvramIds << p.items.first().value;
     }
     static const QHash<QString, QPair<FileRef::Role, QString>> shorthand{
-        {"hda", {FileRef::Disk, "IDE 0:0"}}, {"hdb", {FileRef::Disk, "IDE 0:1"}},
-        {"hdc", {FileRef::Disk, "IDE 1:0"}}, {"hdd", {FileRef::Disk, "IDE 1:1"}},
-        {"cdrom", {FileRef::Cdrom, {}}}, {"fda", {FileRef::Floppy, "A"}}, {"fdb", {FileRef::Floppy, "B"}},
+        {"hda", {FileRef::Disk, "0"}}, {"hdb", {FileRef::Disk, "1"}},
+        {"hdc", {FileRef::Disk, "2"}}, {"hdd", {FileRef::Disk, "3"}},
+        {"cdrom", {FileRef::Cdrom, "2"}}, {"fda", {FileRef::Floppy, "A"}}, {"fdb", {FileRef::Floppy, "B"}},
         {"mtdblock", {FileRef::Nvram, {}}}, {"pflash", {FileRef::Firmware, {}}}};
     for (int i = 0; i < size(); ++i) {
         const Option &o = at(i);
@@ -198,6 +239,14 @@ QList<DriveInfo> OptionList::drives(const QString &arch) const
             d.role = shorthand[o.name].first;
             d.place = shorthand[o.name].second;
             d.file = o.value;
+            if (d.role == FileRef::Disk || d.role == FileRef::Cdrom) {
+                d.bus = defaultBus(arch, machine, d.role == FileRef::Cdrom);
+                d.scsi = d.bus == DriveInfo::Scsi;
+                d.fixed = true;
+                const int per = d.bus == DriveInfo::Ide ? ideShape({}).second : 7;
+                d.channel = d.place.toInt() / per;
+                d.unit = d.place.toInt() % per;
+            }
             out << d;
             continue;
         }
@@ -221,15 +270,46 @@ QList<DriveInfo> OptionList::drives(const QString &arch) const
             d.role = FileRef::Nvram;
         else if (bus == "pflash")
             d.role = FileRef::Firmware;
-        d.scsi = d.device >= 0 ? t.startsWith("scsi-") : bus == "scsi" || (bus.isEmpty() && usual);
-        const Props &w = d.device < 0 ? p : dev;
-        if (w.has("scsi-id"))
-            d.place = "SCSI " + w.get("scsi-id");
-        else if (t.startsWith("ide-"))
-            d.place = QString("IDE %1:%2").arg(w.get("bus", "ide.0").section('.', -1), w.get("unit", "0"));
+        if (d.role == FileRef::Disk || d.role == FileRef::Cdrom) {
+            if (d.device >= 0)
+                d.bus = t.startsWith("scsi-") ? DriveInfo::Scsi : t.startsWith("ide-") ? DriveInfo::Ide : DriveInfo::Other;
+            else
+                d.bus = bus == "scsi" ? DriveInfo::Scsi : bus == "ide" ? DriveInfo::Ide
+                      : bus.isEmpty() ? defaultBus(arch, machine, d.role == FileRef::Cdrom) : DriveInfo::Other;
+        }
+        d.scsi = d.bus == DriveInfo::Scsi;
+        if (d.bus != DriveInfo::Other && d.device >= 0) {
+            const QString on = dev.get("bus");
+            if (d.scsi) {
+                d.group = on == "scsi.0" ? QString() : on;
+                d.fixed = dev.has("scsi-id");
+                d.unit = dev.get("scsi-id", "-1").toInt();
+            } else {
+                d.group = on.section('.', 0, -2);
+                if (d.group == "ide")
+                    d.group.clear();
+                d.channel = on.isEmpty() ? -1 : on.section('.', -1).toInt();
+                d.fixed = dev.has("unit") && !on.isEmpty();
+                d.unit = dev.get("unit", "-1").toInt();
+            }
+        } else if (d.bus != DriveInfo::Other) {
+            const int per = d.scsi ? 7 : ideShape({}).second;
+            d.channel = p.get("bus", "0").toInt();
+            d.unit = p.get("unit", "-1").toInt();
+            if (p.has("index")) {
+                d.channel = p.get("index").toInt() / per;
+                d.unit = p.get("index").toInt() % per;
+            }
+            d.fixed = d.unit >= 0;
+        } else if (p.has("unit") || p.has("index")) {
+            d.unit = (p.has("unit") ? p.get("unit") : p.get("index")).toInt();
+            d.fixed = true;
+        }
+        if (d.bus != DriveInfo::Other)
+            ;                                   // named below
         else if (d.device < 0 && !bus.isEmpty() && bus != "none") {
             d.place = bus.toUpper();
-            const QString n = w.has("unit") ? w.get("unit") : w.get("index");
+            const QString n = p.has("unit") ? p.get("unit") : p.get("index");
             if (!n.isEmpty())
                 d.place += ' ' + n;
         } else if (d.device >= 0)
@@ -238,7 +318,144 @@ QList<DriveInfo> OptionList::drives(const QString &arch) const
             d.place = p.get("index");
         out << d;
     }
+
+    // Drives without a position get the first free one: first those the
+    // machine makes itself, then each -device.
+    const auto busy = [&](const DriveInfo &d, int channel, int unit, int before) {
+        for (int i = 0; i < before; ++i)
+            if (const DriveInfo &x = out[i]; &x != &d && x.bus == d.bus && x.group == d.group && x.unit == unit
+                                             && (d.scsi || x.channel == channel) && (d.device < 0 ? x.device < 0 : true))
+                return true;
+        return false;
+    };
+    for (const bool devices : {false, true}) {
+        QList<int> order;
+        for (int i = 0; i < out.size(); ++i)
+            if ((out[i].device >= 0) == devices && out[i].bus != DriveInfo::Other)
+                order << i;
+        std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return out[a].device < out[b].device; });
+        for (const int i : order) {
+            DriveInfo &d = out[i];
+            if (d.unit < 0) {
+                const auto [channels, units] = d.scsi ? qMakePair(1, 7) : ideShape(d.group);
+                const int only = d.scsi ? 0 : devices ? d.channel : -1;
+                for (int c = qMax(0, only); d.unit < 0 && c < (only < 0 ? channels : only + 1); ++c)
+                    for (int u = 0; d.unit < 0 && u < units; ++u)
+                        if (!busy(d, c, u, devices ? out.size() : i)) {
+                            d.channel = c;
+                            d.unit = u;
+                        }
+            }
+            d.channel = qMax(0, d.channel);
+        }
+    }
+    // A numbered legacy SCSI bus beyond the first is a controller of its own.
+    for (DriveInfo &d : out) {
+        if (d.scsi && d.device < 0 && d.channel > 0)
+            d.group = QString::number(d.channel);
+        if (d.scsi)
+            d.channel = 0;
+        if (d.bus != DriveInfo::Other)
+            d.place = d.unit < 0 ? QString() : placeName(d.bus, d.channel, d.unit);
+        else if (d.device < 0 && at(d.drive).name != "drive" && (d.role == FileRef::Disk || d.role == FileRef::Cdrom))
+            d.place.clear();
+    }
     return out;
+}
+
+QList<Position> OptionList::positions(const DriveInfo &d, const QString &arch, const QString &engine) const
+{
+    QList<Position> out;
+    if (d.bus == DriveInfo::Other)
+        return out;
+    const auto add = [&](int channel, int unit) {
+        out << Position{channel, unit, placeName(d.bus, channel, unit), -1, channel == d.channel && unit == d.unit};
+    };
+    if (d.bus == DriveInfo::Ide) {
+        const auto [channels, units] = ideShape(d.group);
+        for (int c = 0; c < channels; ++c)
+            for (int u = 0; u < units; ++u)
+                add(c, u);
+    } else {
+        // Controllers with 16 IDs. lemu's -drive if=scsi stops at 6 even there.
+        static const QRegularExpression wide("^(virtio-scsi|megasas|pvscsi|spapr-vscsi|isp1|qla1|mptspi|lsi53c1030)");
+        const QString machine = Props(value("M")).type();
+        const QString card = controller(d.group);
+        const bool ids16 = engine.isEmpty() && d.device >= 0
+            && (wide.match(card).hasMatch() || (d.group.isEmpty() && machine == "ultra2"));
+        for (int id = engine == "iris" || isSgi(arch, machine) ? 1 : 0; id < (ids16 ? 16 : 7); ++id)
+            if (id != 7)
+                add(0, id);
+    }
+    const auto here = [](const Position &p) { return p.current; };
+    if (d.unit >= 0 && std::none_of(out.begin(), out.end(), here))
+        add(d.channel, d.unit);                 // whatever it is, it stays possible
+    for (const DriveInfo &x : drives(arch))
+        for (Position &p : out)
+            if (x.drive != d.drive && x.bus == d.bus && x.group == d.group && x.channel == p.channel && x.unit == p.unit)
+                p.taken = x.drive;
+    // no swap when the other one cannot have the ID d leaves
+    if (d.scsi && d.unit > 6)
+        out.removeIf([&](const Position &p) { return p.taken >= 0 && !p.current && at(p.taken).value.contains("if=scsi"); });
+    return out;
+}
+
+void OptionList::writePosition(int drive, int device, DriveInfo::Bus bus, int channel, int unit)
+{
+    const bool scsi = bus == DriveInfo::Scsi;
+    if (device >= 0) {
+        Option &o = (*this)[device];
+        Props p(o.value);
+        if (scsi)
+            p.set("scsi-id", QString::number(unit));
+        else {
+            const QString on = p.get("bus").section('.', 0, -2);
+            p.set("bus", (on.isEmpty() ? "ide" : on) + '.' + QString::number(channel));
+            p.set("unit", QString::number(unit));
+        }
+        o.value = p.toString();
+        return;
+    }
+    Option &o = (*this)[drive];
+    Props p(o.name == "drive" ? o.value : QString());
+    if (o.name != "drive") {                    // -hda file, -cdrom file
+        if (!o.value.isEmpty())
+            p.set("file", o.value);
+        p.set("media", o.name == "cdrom" ? "cdrom" : "disk");
+        if (o.name == "cdrom")
+            p.set("readonly", "on");
+        o.name = "drive";
+        o.hasValue = true;
+    }
+    if (p.has("unit") || p.has("bus")) {        // lemu takes these or an index, not both
+        const bool first = p.get("bus", "0") == "0";
+        if (p.has("index") && scsi && first)
+            p.set("index", QString::number(unit));
+        else {
+            p.remove("index");
+            if (!scsi)
+                p.set("bus", QString::number(channel));
+            p.set("unit", QString::number(unit));
+        }
+    } else
+        p.set("index", QString::number(scsi ? unit : channel * ideShape({}).second + unit));
+    o.value = p.toString();
+}
+
+void OptionList::setPosition(const DriveInfo &d, const Position &to, const QString &arch)
+{
+    if (d.bus == DriveInfo::Other)
+        return;
+    for (const DriveInfo &x : drives(arch)) {
+        if (x.drive == d.drive)
+            writePosition(x.drive, x.device, x.bus, to.channel, to.unit);
+        else if (x.bus != d.bus || x.group != d.group || x.unit < 0)
+            continue;
+        else if (x.channel == to.channel && x.unit == to.unit)
+            writePosition(x.drive, x.device, x.bus, d.channel, d.unit);
+        else if (!x.fixed)                      // or it would move into the gap
+            writePosition(x.drive, x.device, x.bus, x.channel, x.unit);
+    }
 }
 
 static bool isRemoteName(const QString &f)      // nbd:, fat:, json: - not a file here
@@ -345,16 +562,15 @@ QString OptionList::newId(const QString &stem) const
     return stem + QString::number(n);
 }
 
-int OptionList::freeScsiId(bool fromTop) const
+int OptionList::freeScsiId(bool fromTop, const QString &arch) const
 {
-    QSet<int> used{7};                          // 7 is the controller's own
-    for (const Option &o : *this) {
-        const Props p(o.value);
-        if (o.name == "device" && p.has("scsi-id"))
+    QSet<int> used{isSgi(arch, Props(value("M")).type()) ? 0 : 7};    // the controller's own
+    for (const Option &o : *this)
+        if (const Props p(o.value); o.name == "device" && p.has("scsi-id"))
             used << p.get("scsi-id").toInt();
-        else if (o.name == "drive" && p.get("if") == "scsi")
-            used << (p.has("unit") ? p.get("unit") : p.get("index")).toInt();
-    }
+    for (const DriveInfo &d : drives(arch))
+        if (d.scsi)
+            used << d.unit;
     for (int n = 0; n < 7; ++n) {
         const int id = fromTop ? 6 - n : n;
         if (!used.contains(id))
@@ -363,9 +579,19 @@ int OptionList::freeScsiId(bool fromTop) const
     return -1;
 }
 
-int OptionList::addDisk(const QString &file, const QString &format)
+// Its number as lemu's index= counts, for drives without a controller of their own.
+static int legacyIndex(const DriveInfo &d, const Props &p, int perChannel)
 {
-    const QList<DriveInfo> all = drives();
+    if (d.device >= 0)
+        return -1;
+    if (d.bus == DriveInfo::Other)
+        return (p.has("unit") ? p.get("unit") : p.get("index", "0")).toInt();
+    return d.scsi ? d.unit : d.channel * perChannel + d.unit;
+}
+
+int OptionList::addDisk(const QString &file, const QString &format, const QString &arch)
+{
+    const QList<DriveInfo> all = drives(arch);
     const DriveInfo *model = nullptr;
     for (const DriveInfo &d : all)
         if (d.role == FileRef::Disk && at(d.drive).name == "drive")
@@ -376,10 +602,17 @@ int OptionList::addDisk(const QString &file, const QString &format)
         drive.set("format", format);
 
     if (!model) {                               // the machine's usual disk interface
-        int index = 0;
+        QSet<int> used;
         for (const DriveInfo &d : all)
             if (d.role == FileRef::Disk || d.role == FileRef::Cdrom)
-                ++index;
+                used << (d.bus != DriveInfo::Other && d.group.isEmpty() ? (d.scsi ? d.unit : d.channel * ideShape({}).second + d.unit)
+                         : at(d.drive).name == "drive" ? legacyIndex(d, Props(at(d.drive).value), ideShape({}).second)
+                                                     : QStringList{"hda", "hdb", "cdrom", "hdd"}.indexOf(at(d.drive).name));
+        if (find("hdc") >= 0)
+            used << 2;
+        int index = 0;
+        while (used.contains(index))
+            ++index;
         drive.set("media", "disk");
         drive.set("index", QString::number(index));
         append({"drive", drive.toString(), true});
@@ -395,22 +628,20 @@ int OptionList::addDisk(const QString &file, const QString &format)
         const QString id = newId("hd");
         dev.set("drive", id);
         if (dev.has("scsi-id") || dev.type().startsWith("scsi-")) {
-            const int n = freeScsiId(false);
+            const int n = freeScsiId(false, arch);
             if (n < 0)
                 return -1;
             dev.set("scsi-id", QString::number(n));
         } else if (dev.type().startsWith("ide-")) {
-            QSet<QString> used;
-            for (const DriveInfo &d : all)
-                used << d.place;
-            QString place;
-            for (const char *s : {"0:0", "0:1", "1:0", "1:1"})
-                if (place.isEmpty() && !used.contains(QString("IDE ") + s))
-                    place = s;
-            if (place.isEmpty())
+            const Position *place = nullptr;
+            const QList<Position> l = positions(*model, arch);
+            for (const Position &p : l)
+                if (!place && p.taken < 0 && !p.current)
+                    place = &p;
+            if (!place)
                 return -1;
-            dev.set("bus", "ide." + place.left(1));
-            dev.set("unit", place.right(1));
+            dev.set("bus", (model->group.isEmpty() ? "ide" : model->group) + '.' + QString::number(place->channel));
+            dev.set("unit", QString::number(place->unit));
         }
         drive.set("if", "none");
         drive.set("id", id);
@@ -421,17 +652,26 @@ int OptionList::addDisk(const QString &file, const QString &format)
     const QString bus = like.get("if");
     if (!bus.isEmpty())
         drive.set("if", bus);
+    int n = 0;
+    if (model->bus == DriveInfo::Ide) {
+        const QList<Position> l = positions(*model, arch);
+        const auto free = std::find_if(l.begin(), l.end(), [](const Position &p) { return p.taken < 0 && !p.current; });
+        if (free == l.end())
+            return -1;
+        drive.set("index", QString::number(free->channel * ideShape({}).second + free->unit));
+        append({"drive", drive.toString(), true});
+        return size() - 1;
+    }
     if (like.has("bus"))
         drive.set("bus", like.get("bus"));
-    int n = 0;
-    if (bus == "scsi")
-        n = freeScsiId(false);
+    if (model->scsi)
+        n = freeScsiId(false, arch);
     else {
         QSet<int> used;
         for (const DriveInfo &d : all) {
             const Props p(at(d.drive).value);
             if (d.device < 0 && p.get("if") == bus)
-                used << (p.has("unit") ? p.get("unit") : p.get("index", "0")).toInt();
+                used << legacyIndex(d, p, 2);
         }
         while (used.contains(n))
             ++n;
@@ -446,14 +686,14 @@ int OptionList::addDisk(const QString &file, const QString &format)
 bool OptionList::nextDiskIsScsi(const QString &arch) const
 {
     OptionList with = *this;
-    const int n = with.addDisk("new", {});
+    const int n = with.addDisk("new", {}, arch);
     for (const DriveInfo &d : with.drives(arch))
         if (n >= 0 && d.drive == n)
             return d.scsi;
     return false;
 }
 
-int OptionList::addCdrom(const QString &file, const OptionList &recipe)
+int OptionList::addCdrom(const QString &file, const OptionList &recipe, const QString &arch)
 {
     const int at0 = size();
     if (!recipe.isEmpty()) {                    // the CD drive its lemu recipe uses
@@ -474,6 +714,20 @@ int OptionList::addCdrom(const QString &file, const OptionList &recipe)
             o.value = p.toString();
             append(o);
         }
+        for (const DriveInfo &d : drives(arch)) {       // its usual place may be taken
+            if (d.drive < at0 || d.role != FileRef::Cdrom)
+                continue;
+            const QList<Position> l = positions(d, arch);
+            if (std::none_of(l.begin(), l.end(), [](const Position &p) { return p.current && p.taken >= 0; }))
+                break;
+            const auto free = std::find_if(l.rbegin(), l.rend(), [](const Position &p) { return p.taken < 0; });
+            if (free == l.rend()) {
+                resize(at0);
+                return -1;
+            }
+            writePosition(d.drive, d.device, d.bus, free->channel, free->unit);
+            break;
+        }
         return at0;
     }
     Props drive;
@@ -483,13 +737,13 @@ int OptionList::addCdrom(const QString &file, const OptionList &recipe)
         drive.set("format", "raw");
     drive.set("media", "cdrom");
     drive.set("readonly", "on");
-    for (const DriveInfo &d : drives()) {
+    for (const DriveInfo &d : drives(arch)) {
         if (d.role != FileRef::Disk || at(d.drive).name != "drive")
             continue;
         const Props like(at(d.drive).value);
         const Props dev(d.device < 0 ? QString() : at(d.device).value);
-        if (like.get("if") == "scsi" || dev.type().startsWith("scsi-")) {
-            const int n = freeScsiId(true);
+        if ((d.scsi && (d.device >= 0 || like.has("if"))) || dev.type().startsWith("scsi-")) {
+            const int n = freeScsiId(true, arch);
             if (n < 0)
                 return -1;
             if (d.device < 0) {
@@ -514,16 +768,19 @@ int OptionList::addCdrom(const QString &file, const OptionList &recipe)
         }
     }
     QSet<int> used;                             // machine's usual interface, after the disks
-    for (const DriveInfo &d : drives())
-        if (d.role == FileRef::Disk || d.role == FileRef::Cdrom) {
-            if (d.place.startsWith("IDE ") && d.place.contains(':'))
-                used << d.place.mid(4, 1).toInt() * 2 + d.place.right(1).toInt();
-            else
-                used << d.place.section(' ', -1).toInt();
-        }
-    int n = 2;
-    while (used.contains(n))
-        ++n;
+    const DriveInfo::Bus usual = defaultBus(arch, Props(value("M")).type(), true);
+    const auto [channels, units] = ideShape({});
+    for (const DriveInfo &d : drives(arch))
+        if (d.bus == usual && d.group.isEmpty() && (d.role == FileRef::Disk || d.role == FileRef::Cdrom))
+            used << (usual == DriveInfo::Scsi ? d.unit : usual == DriveInfo::Ide ? d.channel * units + d.unit
+                                              : legacyIndex(d, Props(at(d.drive).value), units));
+    const int places = usual == DriveInfo::Scsi ? 7 : usual == DriveInfo::Ide ? channels * units : 1000;
+    int n = -1;
+    for (int i = 0; n < 0 && i < places; ++i)   // 2 is where lemu's own CD drive is
+        if (const int at = (i + 2) % places; !used.contains(at))
+            n = at;
+    if (n < 0)
+        return -1;
     drive.set("index", QString::number(n));
     append({"drive", drive.toString(), true});
     return at0;

@@ -84,6 +84,8 @@ private:
     QLabel *m_machineNote;
     // storage
     QTreeWidget *m_drives;
+    QComboBox *m_position;
+    void fillPositions();
     // network
     QListWidget *m_nics;
     QWidget *m_nicBox;

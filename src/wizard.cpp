@@ -560,7 +560,7 @@ void NewVmWizard::accept()
         const QString abs = QFileInfo(cd).absoluteFilePath();
         if (drive)
             v.options.setDriveFile(*drive, abs, detectFormat(abs));
-        else if (v.options.addCdrom(abs, v.cd) < 0)
+        else if (v.options.addCdrom(abs, v.cd, v.arch) < 0)
             QMessageBox::information(this, tr("RetroWorkstation"), tr("There is no free place for a CD drive."));
     }
     const QString img = emus.tool("qemu-img", emus.find(v.arch));

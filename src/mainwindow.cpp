@@ -400,7 +400,7 @@ QString MainWindow::overview(const Vm &v, Runner::State s) const
     const QString mem = v.options.value("m");
     h += row(tr("Memory"), mem.isEmpty() ? tr("machine default") : mem.toHtmlEscaped() + (mem.back().isDigit() ? " MB" : ""));
     h += row(tr("CPUs"), v.options.value("smp").toHtmlEscaped());
-    for (const DriveInfo &d : v.options.drives())
+    for (const DriveInfo &d : v.options.drives(v.arch))
         if (d.role == FileRef::Disk || d.role == FileRef::Cdrom || d.role == FileRef::Floppy)
             h += row(roleName(d.role), (d.place.isEmpty() ? QString() : d.place.toHtmlEscaped() + ": ") +
                                            (d.file.isEmpty() ? tr("empty") : QFileInfo(d.file).fileName().toHtmlEscaped()));
@@ -586,7 +586,7 @@ void MainWindow::startVm()
         if (QMessageBox::question(this, v.name, tr("These are missing:\n\n%1\n\nStart with those drives empty this time?")
                                                     .arg(discs.join('\n'))) != QMessageBox::Yes)
             return;
-        for (const DriveInfo &d : v.options.drives())
+        for (const DriveInfo &d : v.options.drives(v.arch))
             if ((d.role == FileRef::Cdrom || d.role == FileRef::Floppy) && !d.file.isEmpty() && !QFileInfo::exists(v.path(d.file)))
                 v.options.setDriveFile(d, {}, {});
     }

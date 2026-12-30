@@ -100,6 +100,10 @@ programs are. Applications and PATH are searched as well.
    everything at once from an unpacked lemu kit. ROMs and NVRAM are copied into the
    VM's folder. Existing disks are used where they are, unless you ask for a copy.
 
+To choose where a disk or CD drive is, select it under Edit > Storage and pick its SCSI ID or IDE
+position. Positions in use say by what, and choosing one swaps the two drives. Drives the machine
+places in another way, such as virtio disks, have no such choice.
+
 Each VM is a folder in `~/RetroWorkstation` with `vm.json`, its files and `lemu.log`.
 Drag the VMs in the list to put them in the order you like.
 

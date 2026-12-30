@@ -49,6 +49,20 @@ struct DriveInfo {
     QString id, file, format, place;
     FileRef::Role role = FileRef::Disk;
     bool scsi = false;
+    // Where it is on its controller. Without a position in the options this is
+    // the one lemu will give it, and fixed is false.
+    enum Bus { Other, Ide, Scsi } bus = Other;
+    QString group;                        // the controller; empty: the machine's own
+    int channel = 0, unit = -1;           // unit: SCSI ID, or 0 and 1 on an IDE channel
+    bool fixed = false;
+};
+
+// A place a drive can be moved to.
+struct Position {
+    int channel = 0, unit = 0;
+    QString place;                        // "SCSI 3", "IDE 1:0"
+    int taken = -1;                       // the other drive there, as DriveInfo::drive
+    bool current = false;
 };
 
 struct NetInfo {
@@ -76,16 +90,23 @@ public:
 
     // New drives copy the way an existing one is attached, which is how a
     // machine's controller, drive model and block size stay right.
-    int addDisk(const QString &file, const QString &format);
+    int addDisk(const QString &file, const QString &format, const QString &arch = {});
     bool nextDiskIsScsi(const QString &arch) const;     // the one addDisk would add
-    int addCdrom(const QString &file, const OptionList &recipe);
+    int addCdrom(const QString &file, const OptionList &recipe, const QString &arch = {});
     int addFloppy(const QString &file, const QString &format);
     void removeDrive(const DriveInfo &d);
+    // Empty for drives without an IDE position or SCSI ID.
+    QList<Position> positions(const DriveInfo &d, const QString &arch, const QString &engine = {}) const;
+    // A drive already there takes the place of d. All others stay where they are.
+    void setPosition(const DriveInfo &d, const Position &to, const QString &arch);
     void setDriveFile(const DriveInfo &d, const QString &file, const QString &format);
 
 private:
     QString newId(const QString &stem) const;
-    int freeScsiId(bool fromTop) const;
+    int freeScsiId(bool fromTop, const QString &arch) const;
+    QPair<int, int> ideShape(const QString &group) const;   // channels, drives on each
+    QString controller(const QString &group) const;         // its -device type
+    void writePosition(int drive, int device, DriveInfo::Bus bus, int channel, int unit);
 };
 
 // {now-28y}, {utcnow-28y}: clocks set back for guests that stop at 2000.

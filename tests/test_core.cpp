@@ -198,6 +198,92 @@ private slots:
         h.removeDrive(e);
         QCOMPARE(h.size(), before - 1);
     }
+    void positions() {
+        const auto places = [](const OptionList &o, const char *arch) {
+            QStringList l;
+            for (const DriveInfo &d : o.drives(arch))
+                l << d.place;
+            return l.join(", ");
+        };
+        const auto move = [](OptionList &o, const char *arch, int drive, const QString &to) {
+            const DriveInfo d = o.drives(arch)[drive];
+            for (const Position &p : o.positions(d, arch))
+                if (p.place == to)
+                    return o.setPosition(d, p, arch), true;
+            return false;
+        };
+        // PC: -hda and -cdrom become -drive, and trade places
+        OptionList pc{{"M", "pc", true}, {"hda", "a,,b.img", true}, {"cdrom", "", true}, {"drive", "file=c", true}};
+        QCOMPARE(places(pc, "i386"), "IDE 0:0, IDE 1:0, IDE 0:1");
+        QCOMPARE(pc.positions(pc.drives("i386")[0], "i386").size(), 4);
+        QVERIFY(move(pc, "i386", 0, "IDE 1:0"));
+        QCOMPARE(places(pc, "i386"), "IDE 1:0, IDE 0:0, IDE 0:1");
+        QCOMPARE(pc[1].name, "drive");
+        QCOMPARE(pc.drives("i386")[1].role, FileRef::Cdrom);
+        QCOMPARE(pc[3].value, "file=c,index=1");            // stays where it was
+        QVERIFY(!move(pc, "i386", 0, "IDE 2:0"));
+        // a new drive takes a free place, whatever was moved
+        const int n = pc.addDisk("d", {}, "i386");
+        QCOMPARE(Props(pc[n].value).get("index"), "3");
+        QCOMPARE(pc.addCdrom({}, {}, "i386"), -1);
+        // SATA has one drive on each port
+        OptionList q{{"M", "q35", true}, {"drive", "file=a,index=0", true}, {"drive", "media=cdrom,index=2", true}};
+        QCOMPARE(places(q, "x86_64"), "IDE 0:0, IDE 2:0");
+        QVERIFY(move(q, "x86_64", 1, "IDE 5:0"));
+        QCOMPARE(q[2].value, "media=cdrom,index=5");
+        // -device
+        OptionList ide{{"M", "pc", true}, {"drive", "file=a,if=none,id=a", true}, {"device", "ide-hd,drive=a,bus=ide.0,unit=0,cyls=9", true},
+                       {"drive", "if=none,id=c", true}, {"device", "ide-cd,drive=c,bus=ide.1,unit=0", true}};
+        QVERIFY(move(ide, "i386", 0, "IDE 1:0"));
+        QCOMPARE(ide[2].value, "ide-hd,drive=a,bus=ide.1,unit=0,cyls=9");
+        QCOMPARE(ide[4].value, "ide-cd,drive=c,bus=ide.0,unit=0");
+        // each controller has its own IDs, and some have 16
+        OptionList two{{"M", "pc", true}, {"device", "aha154x,id=s", true}, {"device", "virtio-scsi-pci,id=w", true},
+                       {"drive", "file=a,if=none,id=a", true}, {"device", "scsi-hd,drive=a,bus=s.0,scsi-id=0", true},
+                       {"drive", "if=none,id=c", true}, {"device", "scsi-cd,drive=c,bus=w.0,scsi-id=0", true}};
+        QCOMPARE(two.positions(two.drives("i386")[0], "i386").size(), 7);
+        QCOMPARE(two.positions(two.drives("i386")[1], "i386").size(), 15);
+        QCOMPARE(two.positions(two.drives("i386")[1], "i386")[0].taken, -1);
+        QVERIFY(move(two, "i386", 1, "SCSI 12"));
+        QCOMPARE(two[6].value, "scsi-cd,drive=c,bus=w.0,scsi-id=12");
+        // HP and Sun
+        OptionList hp{{"M", "715", true}, {"drive", "if=scsi,bus=0,index=6,file=a", true}, {"drive", "if=scsi,bus=0,unit=2,media=cdrom", true}};
+        QVERIFY(move(hp, "hppa", 1, "SCSI 6"));
+        QCOMPARE(hp[1].value, "if=scsi,bus=0,index=2,file=a");
+        QCOMPARE(hp[2].value, "if=scsi,bus=0,unit=6,media=cdrom");
+        // an SGI keeps 0 for itself
+        OptionList sgi{{"M", "indy", true}, {"drive", "file=a,if=scsi,unit=1", true}};
+        QCOMPARE(sgi.positions(sgi.drives("mips64")[0], "mips64").first().place, "SCSI 1");
+        QCOMPARE(at(sgi, sgi.addDisk("b", {}, "mips64")).unit, 2);
+        // the recipe's CD drive goes elsewhere when its ID is in use
+        const OptionList cd{{"drive", "if=none,id=cd0,media=cdrom", true}, {"device", "scsi-cd,drive=cd0,scsi-id=3", true}};
+        OptionList sun{{"M", "SS-20", true}, {"drive", "file=a,if=scsi,unit=3", true}};
+        sun.addCdrom({}, cd, "sparc");
+        sun.addCdrom({}, cd, "sparc");
+        QCOMPARE(places(sun, "sparc"), "SCSI 3, SCSI 6, SCSI 5");
+        // floppies and unknown interfaces have none
+        OptionList other{{"M", "virt", true}, {"drive", "file=a", true}, {"drive", "if=floppy,index=0", true}};
+        for (const DriveInfo &d : other.drives("arm"))
+            QVERIFY(other.positions(d, "arm").isEmpty());
+        // every template: all free places can be chosen and give no clash
+        for (const Template &t : all)
+            for (int i = 0; i < t.options.drives(t.arch).size(); ++i)
+                for (const Position &p : t.options.positions(t.options.drives(t.arch)[i], t.arch, t.engine)) {
+                    OptionList o = t.options;
+                    o.setPosition(o.drives(t.arch)[i], p, t.arch);
+                    QCOMPARE(o.drives(t.arch)[i].place, p.place);
+                    QSet<QString> seen;
+                    for (const DriveInfo &d : o.drives(t.arch))
+                        if (d.bus != DriveInfo::Other)
+                            QVERIFY2(d.fixed || p.current || d.drive != i, qPrintable(t.id));
+                    for (const DriveInfo &d : o.drives(t.arch))
+                        if (d.bus != DriveInfo::Other) {
+                            const QString k = d.group + d.place;
+                            QVERIFY2(!seen.contains(k), qPrintable(t.id + ' ' + k));
+                            seen << k;
+                        }
+                }
+    }
     void natInsteadOfBridge() {
         Vm v;
         v.arch = "sparc";

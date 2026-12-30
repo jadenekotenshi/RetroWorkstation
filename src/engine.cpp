@@ -38,12 +38,11 @@ QList<Target> targets(const Vm &v, int lowest, int highest)
 {
     QList<Target> out;
     QSet<int> used;
-    for (const DriveInfo &d : v.options.drives()) {
+    for (const DriveInfo &d : v.options.drives(v.arch)) {
         if (d.role != FileRef::Disk && d.role != FileRef::Cdrom)
             continue;
-        bool ok = false;
-        int id = d.place.section(QRegularExpression("[ :]"), -1).toInt(&ok);
-        if (!ok || id < lowest || id > highest || used.contains(id)) {
+        int id = d.bus == DriveInfo::Ide ? d.channel * 2 + d.unit : d.unit;
+        if (!d.fixed || id < lowest || id > highest || used.contains(id)) {
             id = lowest;
             if (d.role == FileRef::Cdrom && highest >= 4)
                 id = 4;

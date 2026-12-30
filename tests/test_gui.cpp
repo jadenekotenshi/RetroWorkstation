@@ -34,6 +34,7 @@
 #include <QSpinBox>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTreeWidget>
 #include <QMenu>
 #include <QSignalSpy>
 #include <QTabWidget>
@@ -901,6 +902,58 @@ private slots:
         with<QPushButton>(&e, "Add CD drive")->click();
         QCOMPARE(e.vm.options.drives().size(), 2);
         shot(&e, "editor2-cd");
+    }
+    void drivePosition() {
+        Vm v;
+        for (const Template &t : loadTemplates())
+            if (t.id == "hppa/hpux1020")
+                v = t.instantiate();
+        v.dir = tmp.path() + "/positions";
+        Editor e(v);
+        e.show();
+        e.showPage(3);
+        auto *list = e.findChild<QComboBox *>("position");
+        auto *drives = e.findChildren<QTreeWidget *>().first();
+        for (auto *t : e.findChildren<QTreeWidget *>())
+            if (t->isVisible() && t->columnCount() == 4)
+                drives = t;
+        with<QPushButton>(&e, "Add CD drive")->click();
+        QCOMPARE(drives->currentItem()->text(0), "SCSI 5");  // the new one is selected
+        QCOMPARE(list->currentText(), "SCSI 5");
+        QCOMPARE(list->count(), 7);
+        shot(&e, "position-cd");
+        list->showPopup();
+        shot(list->view()->window(), "position-list");
+        list->hidePopup();
+        const auto choose = [&](const QString &start) {
+            const int n = list->findText(start, Qt::MatchStartsWith);
+            list->setCurrentIndex(n);
+            emit list->activated(n);
+        };
+        choose("SCSI 2");
+        QCOMPARE(drives->currentItem()->text(0), "SCSI 2");
+        QCOMPARE(e.vm.options.drives(v.arch).last().unit, 2);
+        QVERIFY(list->itemText(6).startsWith("SCSI 6 - swap with "));
+        choose("SCSI 6");
+        QCOMPARE(e.vm.options.drives(v.arch).last().unit, 6);
+        QCOMPARE(e.vm.options.drives(v.arch).first().unit, 2);
+
+        Vm pc;
+        pc.arch = "i386";
+        pc.dir = tmp.path() + "/positions-pc";
+        pc.options = {{"M", "pc", true}, {"drive", "file=a.img", true}, {"cdrom", "", true}, {"drive", "if=floppy", true}};
+        Editor p(pc);
+        p.show();
+        p.showPage(3);
+        list = p.findChild<QComboBox *>("position");
+        QCOMPARE(list->currentText(), "IDE 0:0 (channel 0, master)");
+        QCOMPARE(p.vm.options, pc.options);
+        shot(&p, "position-pc");
+        Editor view(pc, nullptr, Editor::View);
+        view.show();
+        view.showPage(3);
+        QVERIFY(!view.findChild<QComboBox *>("position")->isEnabled());
+        shot(&view, "position-view");
     }
     void networkKeepsSettings() {
         Vm v;

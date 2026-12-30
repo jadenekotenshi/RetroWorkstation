@@ -275,6 +275,121 @@ private slots:
             QVERIFY(n.missing().isEmpty());
         }
     }
+    // Where lemu puts each drive is where RetroWorkstation says it is, before
+    // and after moving them.
+    void positions() {
+        QTemporaryDir tmp;
+        struct Case { QString arch; OptionList options; QString bios; };
+        const QString d = "format=raw,file=" + tmp.path() + "/pos";
+        for (int i = 0; i < 4; ++i) {
+            QFile f(tmp.path() + "/pos" + QString::number(i));
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.resize(1 << 20));
+        }
+        const auto disk = [&](int n, const QString &rest) { return Option{"drive", d + QString::number(n) + ",file.locking=off," + rest, true}; };
+        const QList<Case> cases{
+            {"i386", {{"M", "pc", true}, disk(0, "id=a"), {"drive", "media=cdrom,index=2,id=b", true}, disk(1, "id=c")}, {}},
+            {"i386", {{"M", "isapc", true}, disk(0, "id=a,index=1"), {"drive", "media=cdrom,id=b", true}}, {}},
+            {"i386", {{"M", "q35", true}, disk(0, "id=a,if=ide,index=0"), {"drive", "media=cdrom,index=2,id=b", true}}, {}},
+            {"i386", {{"M", "pc", true}, {"device", "aha154x,id=s", true}, {"device", "virtio-scsi-pci,id=w", true},
+                      disk(0, "if=none,id=a"), {"device", "scsi-hd,drive=a,bus=s.0,scsi-id=0", true},
+                      disk(1, "if=none,id=b"), {"device", "scsi-hd,drive=b,bus=s.0", true},
+                      {"drive", "if=none,id=c,media=cdrom", true}, {"device", "scsi-cd,drive=c,bus=w.0,scsi-id=0", true},
+                      disk(2, "if=none,id=d"), {"device", "ide-hd,drive=d,bus=ide.1,unit=0", true}}, {}},
+            {"hppa", {{"M", "715", true}, disk(0, "if=scsi,bus=0,index=6,id=a"), disk(1, "id=b"),
+                      {"drive", "if=scsi,bus=0,index=2,media=cdrom,id=c", true}}, {}},
+            {"m68k", {{"M", "next-station", true}, disk(0, "if=none,id=a"), {"device", "scsi-hd,scsi-id=0,drive=a", true},
+                      {"drive", "if=none,id=b,media=cdrom", true}, {"device", "scsi-cd,scsi-id=6,drive=b", true}}, "/Rev_3.3_v74.bin"},
+            {"sparc", {{"M", "SS-20", true}, disk(0, "if=scsi,bus=0,unit=3,id=a"), {"drive", "media=cdrom,id=b", true}}, "/sunroms/ss20.bin"},
+            {"sparc64", {{"M", "ultra2", true}, disk(0, "if=none,id=a"), {"device", "scsi-hd,scsi-id=9,drive=a", true},
+                         {"drive", "if=scsi,bus=0,unit=6,media=cdrom,id=b", true}}, {}},
+            {"sparc64", {{"M", "sun4u", true}, disk(0, "id=a"), {"drive", "media=cdrom,index=2,id=b", true}}, {}}};
+        const auto expected = [](const OptionList &o, const QString &arch) {
+            QMap<QString, QString> l;
+            for (const DriveInfo &x : o.drives(arch))
+                l[x.id] = x.place;
+            return l;
+        };
+        struct Try { QString name; QMap<QString, QString> want; QProcess *p; };
+        QList<Try> tries;
+        const auto check = [&] {                // a few at a time
+            for (const Try &t : tries) {
+                t.p->waitForFinished(20000);
+                const QString out = t.p->readAll();
+                QMap<QString, QString> got;
+                QString bus, id;
+                static const QRegularExpression re("bus: (\\S+)|drive = \"(\\w+)\"|(scsi-id|unit) = (\\d+)|dev: (\\S+)");
+                QString dev, place;
+                const auto done = [&] {
+                    if (!id.isEmpty() && !place.isEmpty())
+                        got[id] = place;
+                    id.clear();
+                    place.clear();
+                };
+                for (auto i = re.globalMatch(out); i.hasNext();) {
+                    const auto m = i.next();
+                    if (!m.captured(1).isEmpty()) {
+                        done();
+                        bus = m.captured(1);
+                    } else if (!m.captured(5).isEmpty()) {
+                        done();
+                        dev = m.captured(5);
+                    } else if (!m.captured(2).isEmpty())
+                        id = m.captured(2);
+                    else if (dev.startsWith("scsi-") && m.captured(3) == "scsi-id")
+                        place = "SCSI " + m.captured(4);
+                    else if (dev.startsWith("ide-") && m.captured(3) == "unit")
+                        place = "IDE " + bus.section('.', -1) + ':' + m.captured(4);
+                }
+                done();
+                for (auto i = t.want.begin(); i != t.want.end(); ++i)
+                    if (got.value(i.key()) != i.value())
+                        QFAIL(qPrintable(t.name + ": " + i.key() + " is at " + got.value(i.key()) + ", not " + i.value() + '\n' + out.left(1500)));
+                delete t.p;
+            }
+            tries.clear();
+        };
+        int count = 0;
+        for (const Case &c : cases) {
+            const QString program = emus.find(c.arch);
+            const QString rom = c.bios.isEmpty() ? QString() : QFileInfo(program).path() + c.bios;
+            if (program.isEmpty() || (!rom.isEmpty() && !QFile::exists(rom)))
+                continue;
+            const auto l = Lemu::probe(program);
+            QVERIFY(l);
+            QList<OptionList> forms{c.options};
+            const QList<DriveInfo> drives = c.options.drives(c.arch);
+            for (const DriveInfo &x : drives)
+                for (const Position &p : c.options.positions(x, c.arch)) {
+                    // every swap, and the first and last of the free ones
+                    const QList<Position> l = c.options.positions(x, c.arch);
+                    if (p.current || (p.taken < 0 && p.place != l.first().place && p.place != l.last().place))
+                        continue;
+                    forms << c.options;
+                    forms.last().setPosition(x, p, c.arch);
+                }
+            for (const OptionList &o : forms) {
+                QStringList args = o.arguments() + l->launchArgs;
+                if (!rom.isEmpty())
+                    args << "-bios" << rom;
+                args << "-S" << "-display" << "none" << "-serial" << "none" << "-audio" << "none" << "-nic" << "none" << "-monitor" << "stdio";
+                auto *p = new QProcess(this);
+                p->setProcessChannelMode(QProcess::MergedChannels);
+                p->setWorkingDirectory(tmp.path());
+                p->start(program, args);
+                p->write("info qtree\nquit\n");
+                tries << Try{c.arch + ' ' + o.arguments().join(' '), expected(o, c.arch), p};
+                ++count;
+                if (tries.size() == 4)
+                    check();
+                if (QTest::currentTestFailed())
+                    return;
+            }
+        }
+        check();
+        qInfo("%d starts", count);
+        if (!count)
+            QSKIP("no lemu");
+    }
     void saysWhyItCannotStart() {
         const QString b = emus.find("hppa");
         if (b.isEmpty())
