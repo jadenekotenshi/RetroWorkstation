@@ -294,6 +294,60 @@ private slots:
     }
     // RW_TEST_SCRIPTS: a folder of run scripts to try.
     // A pretend server that sends its data in awkward pieces.
+    // A guest that starts in text mode and then switches to its graphics driver.
+    void fitWindow() {
+#ifdef Q_OS_WIN
+        QSKIP("a QLocalServer is something else here");
+#endif
+        const auto hex = [](const char *h) { return QByteArray::fromHex(h); };
+        const QString name = QDir::tempPath() + "/rws-fit-" + QString::number(QCoreApplication::applicationPid());
+        QLocalServer server;
+        QVERIFY(server.listen(name));
+        ScreenPanel p("Separate window");
+        p.resize(500, 400);
+        p.show();
+        QVERIFY(!p.fit->isEnabled());
+        p.view->open(name);
+        QTRY_VERIFY(server.hasPendingConnections());
+        QLocalSocket *c = server.nextPendingConnection();
+        const auto mode = [&](const char *size) {
+            c->write(hex("00000001" "00000000") + hex(size) + hex("ffffff21"));
+            c->flush();
+        };
+        c->write("RFB 003.008\n" + hex("0101" "00000000" "028001e0") + QByteArray(16, 0) + hex("00000002") + "hi");
+        QTRY_COMPARE(p.fit->text(), "Fit to 640 x 480");
+        QVERIFY(p.fit->isEnabled());
+        p.fit->click();
+        QCOMPARE(p.view->size(), QSize(640, 480));
+        QVERIFY(!p.fit->isEnabled());           // nothing left to do
+        mode("02bc01f4");
+        QTRY_COMPARE(p.fit->text(), "Fit to 700 x 500");
+        QCOMPARE(p.view->size(), QSize(640, 480));      // only when asked
+        p.fit->click();
+        QCOMPARE(p.view->size(), QSize(700, 500));
+        mode("028001e0");                       // smaller again
+        QTRY_VERIFY(p.fit->isEnabled());
+        p.fit->click();
+        QCOMPARE(p.view->size(), QSize(640, 480));
+        shot(&p, "fit");
+        const QRect room = p.screen()->availableGeometry();
+        if (room.width() < 1920) {              // more than the desktop has
+            mode("078004b0");
+            QTRY_COMPARE(p.fit->text(), "Fit to 1920 x 1200");
+            p.fit->click();
+            QVERIFY(room.contains(p.frameGeometry()));
+            QVERIFY(p.view->width() > 640);
+            QVERIFY(qAbs(p.view->width() * 1200 - p.view->height() * 1920) < 2 * 1920);
+            shot(&p, "fit-large");
+            mode("028001e0");
+            QTRY_COMPARE(p.fit->text(), "Fit to 640 x 480");
+        }
+        p.showMaximized();
+        QTRY_VERIFY(p.view->width() != 640);
+        p.fit->click();
+        QTRY_COMPARE(p.view->size(), QSize(640, 480));
+        QVERIFY(!p.isMaximized());
+    }
     void screenProtocol() {
 #ifdef Q_OS_WIN
         QSKIP("a QLocalServer is something else here");
@@ -548,6 +602,13 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(tab->isVisible() && lit(tab), 10000);
             QVERIFY(one && one->isVisible());
             shot(one, "window-own");
+            one->resize(one->size() - QSize(150, 60));
+            QTRY_VERIFY(one->panel->fit->isEnabled());
+            QVERIFY(one->panel->fit->text().contains(QString::number(one->panel->view->image().width())));
+            one->panel->fit->click();
+            QCOMPARE(one->panel->view->height(), one->panel->view->image().height());
+            QVERIFY(one->panel->view->width() >= one->panel->view->image().width());
+            QVERIFY(!one->panel->fit->isEnabled());
             QTRY_VERIFY(press(one, "Pause"));
             QTRY_VERIFY(press(one, "Resume"));
             QVERIFY(action("Pause"));           // the other one was not touched
@@ -557,12 +618,16 @@ private slots:
             QCOMPARE(list->currentRow(), 0);
             QTRY_VERIFY_WITH_TIMEOUT(tab->isVisible() && lit(tab), 5000);
             shot(&m, "window-docked");
+            m.resize(m.size() + QSize(0, 60));  // the Screen tab has the button too
+            QTRY_VERIFY(m.findChild<ScreenPanel *>()->fit->isEnabled());
+            m.findChild<ScreenPanel *>()->fit->click();
+            QVERIFY(tab->height() < tab->image().height() + 60);
             QVERIFY(press(&m, "Separate window"));
             QTRY_VERIFY(window() && !tab->isVisible());
             one = window();
             QTRY_VERIFY_WITH_TIMEOUT(lit(one->panel->view), 5000);
             one->panel->full->setChecked(true);
-            QVERIFY(one->isFullScreen());
+            QVERIFY(one->isFullScreen() && !one->panel->fit->isVisible());
             QTRY_VERIFY(lit(one->panel->view));
             QTest::qWait(200);
             shot(one, "window-full");

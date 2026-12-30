@@ -147,6 +147,8 @@ now. The guest can be used meanwhile.
 - **In a separate RetroWorkstation window**, one for each guest, with the same buttons and
   Pause, Reset and Turn off. "Separate window" on the Screen tab and "Back to main
   window" move a running guest between the two. So does closing its window: the guest runs on.
+  "Fit to 1920 x 1200", with the guest's size of the moment, makes the window as large as the
+  guest's screen: for the many PCs that start as text and then change. It is on the Screen tab too.
 - **In lemu's own window**, without these buttons. This one cannot change while the guest runs.
 
 PC cards that draw the pointer themselves

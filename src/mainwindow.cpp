@@ -690,6 +690,7 @@ void MainWindow::setFull(bool on)
         w->setVisible(!on);
     // its row goes next to the screen's own controls, to leave the guest more room
     m_screenPage->move->setVisible(!on);
+    m_screenPage->fit->setVisible(!on);
     on ? m_screenPage->row->insertWidget(1, m_guest) : m_detail->insertWidget(1, m_guest);
     m_full->setText(on ? tr("Leave full screen") : tr("Full screen"));
     m_screen->setEnlarge(on);

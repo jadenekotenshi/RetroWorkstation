@@ -30,12 +30,62 @@ ScreenPanel::ScreenPanel(const QString &moveText, QWidget *parent) : QWidget(par
     row->addWidget(console);
     move = new QPushButton(moveText);
     row->addWidget(move);
+    fit = new QPushButton;
+    fit->setFocusPolicy(Qt::TabFocus);
+    row->addWidget(fit);
+    connect(fit, &QPushButton::clicked, this, [this] {
+        if (window()->isMaximized()) {
+            window()->showNormal();
+            QTimer::singleShot(0, this, &ScreenPanel::fitWindow);
+        } else
+            fitWindow();
+    });
     full = new QPushButton(tr("Full screen"));
     full->setCheckable(true);
     row->addWidget(full);
     v->addLayout(row);
     v->addWidget(view, 1);
     connect(view, &ScreenView::capturedChanged, this, &ScreenPanel::hint);
+    connect(view, &ScreenView::resized, this, &ScreenPanel::showSize);
+    view->installEventFilter(this);
+    showSize();
+}
+
+void ScreenPanel::showSize()
+{
+    const QSize s = view->image().size();
+    fit->setText(s.isEmpty() ? tr("Fit window") : tr("Fit to %1 x %2").arg(s.width()).arg(s.height()));
+    fit->setToolTip(tr("Make the window as large as the guest's screen"));
+    // the buttons may need more width than a small screen
+    const QSize least = window()->minimumSize() - (window()->size() - view->size());
+    fit->setEnabled(!s.isEmpty() && view->size() != s.expandedTo(least));
+}
+
+bool ScreenPanel::eventFilter(QObject *o, QEvent *e)
+{
+    if (o == view && e->type() == QEvent::Resize)
+        showSize();
+    return QWidget::eventFilter(o, e);
+}
+
+void ScreenPanel::fitWindow()
+{
+    QWidget *w = window();
+    const QSize guest = view->image().size();
+    if (guest.isEmpty() || w->isFullScreen())
+        return;
+    const QRect room = w->screen()->availableGeometry();
+    const QSize frame = w->frameGeometry().size() - w->size(), around = w->size() - view->size();
+    QSize size = guest;
+    if (const QSize most = room.size() - frame - around; guest.width() > most.width() || guest.height() > most.height()) {
+        size = guest.scaled(most, Qt::KeepAspectRatio);
+        say(tr("The desktop has room for %1% of the guest's size").arg(100 * size.width() / guest.width()));
+    }
+    w->resize(size + around);
+    const QRect now = w->frameGeometry();
+    if (!room.contains(now))                    // keep it on the desktop
+        w->move(qMax(room.left(), qMin(now.x(), room.right() - now.width() + 1)),
+                qMax(room.top(), qMin(now.y(), room.bottom() - now.height() + 1)));
 }
 
 void ScreenPanel::hint()
@@ -117,12 +167,7 @@ void GuestWindow::fit()
     if (m_fitted || isMaximized() || isFullScreen() || !isVisible() || panel->view->image().isNull())
         return;
     m_fitted = true;
-    const QRect room = screen()->availableGeometry();
-    const QSize frame = frameGeometry().size() - size();
-    resize((size() + panel->view->image().size() - panel->view->size()).boundedTo(room.size() - frame));
-    if (!room.contains(frameGeometry()))
-        move(qMax(room.left(), qMin(x(), room.right() - frameGeometry().width() + 1)),
-             qMax(room.top(), qMin(y(), room.bottom() - frameGeometry().height() + 1)));
+    panel->fitWindow();
 }
 
 void GuestWindow::setFull(bool on)
@@ -131,6 +176,7 @@ void GuestWindow::setFull(bool on)
     on ? panel->row->insertWidget(1, m_bar) : m_row->addWidget(m_bar, 1);
     m_controls->setVisible(!on);
     panel->move->setVisible(!on);
+    panel->fit->setVisible(!on);
     panel->full->setText(on ? tr("Leave full screen") : tr("Full screen"));
     panel->view->setEnlarge(on);
     on ? showFullScreen() : showNormal();

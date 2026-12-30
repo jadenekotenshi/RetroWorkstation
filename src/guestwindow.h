@@ -17,10 +17,14 @@ public:
     explicit ScreenPanel(const QString &moveText, QWidget *parent = nullptr);
     void say(const QString &text);        // in place of the hint, for a while
     void hint();
+    void fitWindow();                     // to the guest's own size, or as near as the desktop allows
     ScreenView *view;
     QHBoxLayout *row;
-    QPushButton *move, *full;
+    QPushButton *move, *fit, *full;
+protected:
+    bool eventFilter(QObject *o, QEvent *e) override;
 private:
+    void showSize();
     QLabel *m_hint;
     QString m_said;
 };
