@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "wizard.h"
 #include "engine.h"
+#include "network.h"
 #include "ui.h"
 #include <QCheckBox>
 #include <QComboBox>
@@ -12,6 +13,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -36,6 +38,7 @@ NewVmWizard::NewVmWizard(QWidget *parent) : QWizard(parent), emus(Settings::emul
     setOption(NoCancelButton, false);           // off by default on a Mac
     addPage(new GuestPage(this));
     addPage(new BasicsPage(this));
+    addPage(new NetworkPage(this));             // before the files, which remember their options by number
     addPage(new FilesPage(this));
     resize(860, 640);
 }
@@ -350,12 +353,29 @@ bool BasicsPage::validatePage()
     return true;
 }
 
+// ---- network
+
+NetworkPage::NetworkPage(NewVmWizard *w) : QWizardPage(w), w(w)
+{
+    setTitle(tr("Network"));
+    setSubTitle(tr("The guest's network cards, and what each is connected to. Edit changes them later."));
+    auto *v = new QVBoxLayout(this);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->addWidget(box = new NetworkBox(&w->vm.options));
+}
+
+void NetworkPage::initializePage()
+{
+    box->setLemu(w->lemu(), w->vm.engine.isEmpty());
+    box->fill();
+}
+
 // ---- disks, ROMs and the rest
 
 FilesPage::FilesPage(NewVmWizard *w) : QWizardPage(w), w(w)
 {
-    setTitle(tr("Files"));
-    setSubTitle(tr("Start with a new disk, or point to files you already have, such as an unpacked lemu kit."));
+    setTitle(tr("Disks and files"));
+    setSubTitle(tr("Start with new disks, or point to files you already have, such as an unpacked lemu kit."));
     auto *v = new QVBoxLayout(this);
     auto *h = new QHBoxLayout;
     auto *look = new QPushButton(tr("Find them in a folder..."));
@@ -369,6 +389,41 @@ FilesPage::FilesPage(NewVmWizard *w) : QWizardPage(w), w(w)
     m_box = new QWidget;
     scroll->setWidget(m_box);
     v->addWidget(scroll, 1);
+    m_extras = new QListWidget;
+    m_extras->setMaximumHeight(90);
+    v->addWidget(m_extras);
+    auto *fresh = new QPushButton(tr("Add new disk..."));
+    auto *old = new QPushButton(tr("Add existing disk..."));
+    auto *del = new QPushButton(tr("Remove added disk"));
+    v->addLayout(buttons({fresh, old, del}));
+    const auto tell = [this](const QString &error) {
+        if (!error.isEmpty())
+            QMessageBox::information(this, tr("RetroWorkstation"), error);
+    };
+    connect(fresh, &QPushButton::clicked, this, [this, tell] {
+        const QString kind = Engine::readsQcow2(this->w->vm.engine) ? "disk%1.qcow2" : "disk%1.raw";
+        int n = 1;
+        while (taken(kind.arg(n)))
+            ++n;
+        NewDiskDialog d(kind.arg(n), withExtras().nextDiskIsScsi(this->w->vm.arch), this);
+        if (d.exec() == QDialog::Accepted)
+            tell(add({d.fileName(), d.format(), d.gigabytes()}));
+    });
+    connect(old, &QPushButton::clicked, this, [this, tell] {
+        const QString p = pickFile(this, FileRef::Disk);
+        if (!p.isEmpty())
+            tell(add({QFileInfo(p).absoluteFilePath(), detectFormat(p)}));
+    });
+    connect(del, &QPushButton::clicked, this, [this] {
+        if (const int n = m_extras->currentRow(); n >= 0)
+            extras.removeAt(n);
+        showExtras();
+    });
+    connect(m_extras, &QListWidget::currentRowChanged, del, [del](int n) { del->setEnabled(n >= 0); });
+    connect(this, &QWizardPage::completeChanged, del, [this, del] {
+        m_extras->setVisible(!extras.isEmpty());
+        del->setVisible(!extras.isEmpty());
+    });
     copyDisks = new QCheckBox(tr("Copy existing disks into the VM's folder, and leave the originals as they are"));
     v->addWidget(copyDisks);
     connect(look, &QPushButton::clicked, this, [this] {
@@ -376,6 +431,55 @@ FilesPage::FilesPage(NewVmWizard *w) : QWizardPage(w), w(w)
         if (!d.isEmpty())
             lookIn(d);
     });
+}
+
+bool FilesPage::taken(const QString &name) const
+{
+    const auto same = [&](const QString &other) { return !name.compare(other, Qt::CaseInsensitive); };
+    return std::any_of(rows.begin(), rows.end(), [&](const Row &r) { return same(r.ref.path); }) ||
+           std::any_of(extras.begin(), extras.end(), [&](const Extra &x) { return same(x.file); });
+}
+
+bool FilesPage::attach(OptionList *o, const QList<Extra> &disks) const
+{
+    for (const Extra &x : disks)
+        if (o->addDisk(x.file, x.format, w->vm.arch) < 0)
+            return false;
+    return true;
+}
+
+// As accept() will have them: the CD drive comes first.
+OptionList FilesPage::withExtras() const
+{
+    OptionList o = w->vm.options;
+    const QList<DriveInfo> all = o.drives(w->vm.arch);
+    if (!qobject_cast<BasicsPage *>(w->page(w->pageIds().at(1)))->installCd().isEmpty() &&
+        std::none_of(all.begin(), all.end(), [](const DriveInfo &d) { return d.role == FileRef::Cdrom; }))
+        o.addCdrom("cd", w->vm.cd, w->vm.arch);
+    attach(&o, extras);
+    return o;
+}
+
+QString FilesPage::add(const Extra &d)
+{
+    if (taken(d.file))
+        return tr("There is already a disk %1.").arg(d.file);
+    OptionList o = withExtras();
+    if (!attach(&o, {d}))
+        return tr("There is no free place left on this controller.");
+    extras << d;
+    showExtras();
+    return {};
+}
+
+void FilesPage::showExtras()
+{
+    m_extras->clear();
+    for (const Extra &x : std::as_const(extras))
+        m_extras->addItem(x.gb > 0 ? tr("New: %1, %2 GB, %3").arg(x.file).arg(x.gb).arg(x.format)
+                                   : tr("Existing: %1").arg(QDir::toNativeSeparators(x.file)));
+    m_extras->setCurrentRow(m_extras->count() - 1);
+    emit completeChanged();
 }
 
 double FilesPage::Row::gigabytes() const
@@ -388,6 +492,8 @@ void FilesPage::initializePage()
     qDeleteAll(m_box->findChildren<QWidget *>(Qt::FindDirectChildrenOnly));
     delete m_box->layout();
     rows.clear();
+    extras.clear();
+    showExtras();
     m_found->clear();
     auto *g = new QGridLayout(m_box);
     const auto l = w->vm.engine.isEmpty() ? w->lemu() : QSharedPointer<Lemu>();
@@ -465,7 +571,7 @@ void FilesPage::initializePage()
         ++r;
     }
     if (rows.isEmpty())
-        g->addWidget(new QLabel(tr("This machine needs no files. Add disks later with Edit.")), r++, 0);
+        g->addWidget(new QLabel(tr("This machine needs no files. Add the disks you want below.")), r++, 0);
     g->setColumnStretch(2, 1);
     g->setRowStretch(r, 1);
 }
@@ -563,6 +669,27 @@ void NewVmWizard::accept()
         else if (v.options.addCdrom(abs, v.cd, v.arch) < 0)
             QMessageBox::information(this, tr("RetroWorkstation"), tr("There is no free place for a CD drive."));
     }
+    QList<FilesPage::Extra> extras = files->extras;
+    for (auto &x : extras) {
+        if (x.gb > 0) {
+            disks << NewDisk{v.path(x.file), x.format, x.gb};
+            continue;
+        }
+        if (!files->copyDisks->isChecked())
+            continue;
+        const QFileInfo from(x.file);
+        const auto used = [&](const QString &name) {
+            const QString to = v.path(name);
+            return files->taken(name) || std::any_of(copies.begin(), copies.end(), [&](const Copy &c) { return c.to == to; });
+        };
+        QString name = from.fileName();
+        for (int n = 2; used(name); ++n)
+            name = QString("%1-%2.%3").arg(from.completeBaseName()).arg(n).arg(from.suffix());
+        copies << Copy{x.file, v.path(name)};
+        x.file = name;
+    }
+    if (!files->attach(&v.options, extras))
+        QMessageBox::information(this, tr("RetroWorkstation"), tr("There is no free place left on this controller."));
     const QString img = emus.tool("qemu-img", emus.find(v.arch));
     const bool ok = runBusy(this, tr("Preparing the files..."), [&]() -> QString {
         for (const Copy &c : copies) {

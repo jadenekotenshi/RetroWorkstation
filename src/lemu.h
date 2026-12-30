@@ -23,6 +23,7 @@ public:
     QList<Machine> machines;
     QList<Device> devices;
     QStringList cpus, displays, vgas, dataDirs;
+    QStringList netdevs;                  // empty: it did not say
     QStringList launchArgs;               // -L for firmware kept beside the binary
 
     const Machine *machine(const QString &name) const;    // by name or alias

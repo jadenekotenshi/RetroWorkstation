@@ -116,7 +116,8 @@ QSharedPointer<Lemu> Lemu::probe(const QString &binary, QString *error)
 
     // The help lists are separate runs; all at once this takes about 0.2 s.
     const QList<QStringList> questions{{"-version"}, {"-help"}, {"-M", "help"}, {"-M", "none", "-device", "help"},
-                                       {"-display", "help"}, {"-L", "help"}, {"-vga", "help"}};
+                                       {"-display", "help"}, {"-L", "help"}, {"-vga", "help"},
+                                       {"-netdev", "help"}};
     std::vector<std::unique_ptr<QProcess>> runs;
     for (const QStringList &q : questions) {
         runs.push_back(std::make_unique<QProcess>());
@@ -174,6 +175,9 @@ QSharedPointer<Lemu> Lemu::probe(const QString &binary, QString *error)
     }
     for (const QString &line : text[6].split('\n', Qt::SkipEmptyParts))
         l->vgas << line.section(' ', 0, 0);
+    for (const QString &line : text[7].split('\n', Qt::SkipEmptyParts))
+        if (!line.contains(' '))                // after a title
+            l->netdevs << line;
 
     QString e;
     const auto r = askQmp(binary, {{{"execute", "query-machines"}},

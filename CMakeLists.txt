@@ -43,6 +43,7 @@ add_library(gui STATIC
   src/screen.cpp src/screen.h src/keymap.h
   src/wizard.cpp src/wizard.h
   src/editor.cpp src/editor.h
+  src/network.cpp src/network.h
   src/settingsdialog.cpp src/settingsdialog.h)
 target_link_libraries(gui PUBLIC core Qt6::Widgets)
 if(APPLE)

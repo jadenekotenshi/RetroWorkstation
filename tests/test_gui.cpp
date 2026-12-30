@@ -32,6 +32,7 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSpinBox>
 #include <QTemporaryDir>
@@ -103,6 +104,8 @@ class TestGui : public QObject {
         w.next();
         w.currentPage()->findChildren<QLineEdit *>().first()->setText(name);
         shot(&w, "wizard2-" + QString(id).replace('/', '-'));
+        w.next();
+        shot(&w, "wizard-net-" + QString(id).replace('/', '-'));
         w.next();
         auto *files = qobject_cast<FilesPage *>(w.currentPage());
         if (!folder.isEmpty())
@@ -259,6 +262,140 @@ private slots:
         s.show();
         shot(&s, "settings");
     }
+    // More disks and network cards than the system's settings have, before the VM is made.
+    void wizardExtras() {
+        const QString lemu = Settings::emulators().find("i386");
+        if (lemu.isEmpty() || Settings::emulators().tool("qemu-img").isEmpty())
+            QSKIP("needs lemu for i386 and qemu-img");
+        const QString before = Settings::library();
+        const auto back = qScopeGuard([&] { Settings::setLibrary(before); });
+        Settings::setLibrary(tmp.path() + "/extras");
+        const QString old = tmp.path() + "/old.img", cd = tmp.path() + "/cd.iso";
+        for (const QString &n : {old, cd}) {
+            QFile f(n);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.resize(1 << 20));
+        }
+        const auto button = [](QWidget *w, const QString &text) {
+            for (auto *b : w->findChildren<QPushButton *>())
+                if (b->text() == text)
+                    return b;
+            return static_cast<QPushButton *>(nullptr);
+        };
+        for (const char *id : {"empty/i386", "nextstep/ns33pc"}) {
+            NewVmWizard w;
+            w.show();
+            QVERIFY(qobject_cast<GuestPage *>(w.currentPage())->choose(id));
+            w.next();
+            const auto edits = w.currentPage()->findChildren<QLineEdit *>();
+            edits[0]->setText("Extras " + QString(id).section('/', 1));
+            edits.last()->setText(cd);
+            w.next();
+            auto *net = qobject_cast<NetworkPage *>(w.currentPage());
+            QVERIFY(net);
+            const auto cards = w.vm.options.nics().size();
+            button(net, "Add card")->click();
+            QCOMPARE(w.vm.options.nics().size(), cards + 1);
+            net->box->model->setCurrentText("pcnet");
+            QCOMPARE(w.vm.options.nics().last().model, "pcnet");
+            QCOMPARE(w.vm.options.nics().last().type, "user");
+            shot(&w, "extras-net");
+            w.next();
+            auto *files = qobject_cast<FilesPage *>(w.currentPage());
+            QVERIFY(files);
+            const auto own = std::count_if(files->rows.begin(), files->rows.end(),
+                                           [](const auto &r) { return r.ref.role == FileRef::Disk; });
+            QTimer::singleShot(0, [&] {         // the button's own dialog
+                auto *d = qobject_cast<NewDiskDialog *>(QApplication::activeModalWidget());
+                if (d)
+                    d->accept();
+            });
+            button(files, "Add new disk...")->click();
+            QCOMPARE(files->extras.size(), 1);
+            QCOMPARE(files->extras[0].file, "disk1.qcow2");
+            QVERIFY(!files->add({"DISK1.qcow2", "qcow2", 1}).isEmpty());        // the name is in use
+            QCOMPARE(files->add({old, "raw"}), QString());
+            const bool full = !files->add({"more.qcow2", "qcow2", 1}).isEmpty();
+            QCOMPARE(full, own + 3 > 3);        // two IDE channels, one place has the CD drive
+            QCOMPARE(files->extras.size(), full ? 2 : 3);
+            files->copyDisks->setChecked(true);
+            shot(&w, "extras-files");
+            w.accept();
+            QCOMPARE(w.result(), int(QDialog::Accepted));
+            QVERIFY(QFile::exists(w.vm.path("disk1.qcow2")));
+            QCOMPARE(QFileInfo(w.vm.path("old.img")).size(), 1 << 20);
+            QVERIFY(QFile::exists(old));
+            QStringList places;
+            int disks = 0;
+            for (const DriveInfo &d : w.vm.options.drives(w.vm.arch)) {
+                disks += d.role == FileRef::Disk;
+                places << d.place;
+            }
+            QCOMPARE(disks, own + files->extras.size());
+            QCOMPARE(places.removeDuplicates(), 0);
+            QVERIFY(w.vm.missing().isEmpty());
+
+            Vm v = w.vm;                        // lemu takes it all
+            v.display = "none";
+            QVERIFY(v.save());
+            Runner run(v.dir);
+            Launch launch;
+            QString e;
+            QVERIFY2(Engine::prepare(v, lemu, &launch, &e), qPrintable(e));
+            launch.args << Lemu::probe(lemu)->launchArgs;
+            QVERIFY(launch.qmpSocket && launch.args.join(' ').contains("disk1.qcow2"));
+            QVERIFY2(run.start(launch, &e), qPrintable(e));
+            QTest::qWait(1000);                 // it would end at once over a wrong option
+            QFile log(run.logFile());
+            const QByteArray said = log.open(QIODevice::ReadOnly) ? log.readAll() : QByteArray();
+            QVERIFY2(run.state() != Runner::Stopped, qPrintable(said + launch.args.join(' ')));
+            QTRY_COMPARE_WITH_TIMEOUT(run.state(), Runner::Running, 10000);
+            run.powerOff();
+            QTRY_COMPARE_WITH_TIMEOUT(run.state(), Runner::Stopped, 5000);
+        }
+    }
+    // A lemu can lack some connections, as the one for Windows has no bridge.
+    void networkChoices() {
+        const auto can = [](const NetworkBox &b, const QString &type) {
+            const int n = b.backend->findData(type);
+            return n >= 0 && b.backend->model()->flags(b.backend->model()->index(n, 0)).testFlag(Qt::ItemIsEnabled);
+        };
+#ifdef Q_OS_MACOS
+        const QString bridge = "vmnet-bridged";
+#else
+        const QString bridge = "bridge";
+#endif
+        OptionList o{{"nic", "user", true}};
+        auto l = QSharedPointer<Lemu>::create();
+        l->netdevs = {"socket", "tap", "user"};
+        NetworkBox b(&o);
+        b.setLemu(l, true);
+        b.fill();
+        QVERIFY(can(b, "user") && !can(b, bridge));
+        QVERIFY(b.backend->itemText(b.backend->findData(bridge)).endsWith("(not in this lemu)"));
+        b.show();
+        b.backend->setFocus();
+        QTest::keyClick(b.backend, Qt::Key_Down);           // the keyboard cannot get there either
+        QVERIFY(b.backend->currentData() != bridge);
+        shot(&b, "network-grey");
+        o = {{"nic", bridge, true}};            // a VM that came from elsewhere shows what is wrong
+        b.fill();
+        QCOMPARE(b.backend->currentData().toString(), bridge);
+        QVERIFY(!can(b, bridge));
+        b.setLemu(l, false);                    // another emulator runs it
+        b.fill();
+        QVERIFY(can(b, bridge));
+        const auto real = Lemu::probe(Settings::emulators().find("i386"));
+        if (!real)
+            QSKIP("no lemu for i386");
+        qInfo() << real->netdevs;
+        QVERIFY(real->netdevs.contains("user"));
+        b.setLemu(real, true);
+        b.fill();
+        QCOMPARE(can(b, bridge), real->netdevs.contains(bridge));
+#ifdef Q_OS_WIN
+        QVERIFY(!can(b, "bridge"));
+#endif
+    }
     // Two sun4u machines: a system goes from one to the other with its settings.
     void ultraChoice() {
         const Emulators emus = Settings::emulators();
@@ -286,6 +423,7 @@ private slots:
         pick("sun4u");
         QCOMPARE(w.vm.templateId, "sun4u/sol8");
         pick("ultra2");
+        w.next();
         w.next();
         shot(&w, "ultra-files");
         QCOMPARE(w.vm.machine(), "ultra2");
@@ -1147,6 +1285,7 @@ private slots:
                 qFatal("no template %s", id);
             w.next();
             w.currentPage()->findChildren<QLineEdit *>().first()->setText("Sizes");
+            w.next();
             w.next();
             return qobject_cast<FilesPage *>(w.currentPage());
         };

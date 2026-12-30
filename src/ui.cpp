@@ -222,6 +222,15 @@ void fillMachines(QComboBox *box, const Lemu *lemu, const QString &current)
         box->setItemData(box->currentIndex(), current);     // keep a fixed version as it is
 }
 
+QHBoxLayout *buttons(std::initializer_list<QPushButton *> l)
+{
+    auto *h = new QHBoxLayout;
+    for (QPushButton *b : l)
+        h->addWidget(b);
+    h->addStretch();
+    return h;
+}
+
 QString machineIn(const QComboBox *box) { return box->currentData().toString(); }
 
 ScsiSize::ScsiSize(double start, QWidget *parent) : QComboBox(parent)

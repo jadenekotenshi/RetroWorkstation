@@ -2,6 +2,7 @@
 // Every page edits the same option list and reads it again when shown.
 #pragma once
 #include "lemu.h"
+#include "network.h"
 #include "ui.h"
 #include "vm.h"
 #include <QDialog>
@@ -15,10 +16,6 @@ class QSpinBox;
 class QStackedWidget;
 class QTableWidget;
 class QTreeWidget;
-
-struct Forward { QString proto, hostAddr, hostPort, guestAddr, guestPort; };
-bool parseForward(const QString &text, Forward *f);
-QString forwardText(const Forward &f);
 
 class Editor : public QDialog {
     Q_OBJECT
@@ -38,7 +35,6 @@ private:
     void fillEngine();
     QWidget *machinePage();
     QWidget *storagePage();
-    QWidget *networkPage();
     QWidget *devicePage();
     QWidget *optionsPage();
     QWidget *notesPage();
@@ -47,18 +43,12 @@ private:
     void findLemu();
     void changeMachine();
     void fillStorage();
-    void fillNetwork(int select = 0);
-    void showNic();
-    void setBackend(const QString &type);
-    void setCard(const QString &key, const QString &value);
-    void saveForwards();
     void fillDevices(int select = -1);
     void showDevice();
     void addDevice();
     void fillOptions(int select = -1);
     void preview();
     DriveInfo currentDrive() const;
-    NetInfo currentNic() const;
 
     const bool m_viewOnly;
     QString m_command;
@@ -87,14 +77,7 @@ private:
     QComboBox *m_position;
     void fillPositions();
     // network
-    QListWidget *m_nics;
-    QWidget *m_nicBox;
-    QComboBox *m_backend, *m_model;
-    QLineEdit *m_ifname, *m_mac;
-    QLabel *m_ifLabel;
-    QWidget *m_forwardBox;
-    QTableWidget *m_forwards;
-    QHash<QString, QString> m_userSettings;     // NAT settings, while another backend is tried
+    NetworkBox *m_network;
     // devices
     QListWidget *m_devices;
     PropertyTable *m_deviceProps;

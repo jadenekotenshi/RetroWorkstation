@@ -7,6 +7,8 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
+class QListWidget;
+class NetworkBox;
 class QTreeWidget;
 class QTreeWidgetItem;
 
@@ -54,6 +56,16 @@ private:
     QLabel *m_where, *m_warning;
 };
 
+class NetworkPage : public QWizardPage {
+    Q_OBJECT
+public:
+    explicit NetworkPage(NewVmWizard *w);
+    void initializePage() override;
+    NetworkBox *box;
+private:
+    NewVmWizard *w;
+};
+
 class ScsiSize;
 
 class FilesPage : public QWizardPage {
@@ -70,10 +82,22 @@ public:
     explicit FilesPage(NewVmWizard *w);
     void initializePage() override;
     void lookIn(const QString &folder);
+    // Disks the system's settings do not have. Made or attached at the end.
+    struct Extra {
+        QString file, format;
+        double gb = 0;                      // 0: a file that is there already
+    };
+    QString add(const Extra &d);            // empty, or why not
+    bool attach(OptionList *o, const QList<Extra> &disks) const;
+    QList<Extra> extras;
+    bool taken(const QString &name) const;  // by another of its files
     QList<Row> rows;
     QCheckBox *copyDisks;
 private:
     NewVmWizard *w;
     QWidget *m_box;
     QLabel *m_found;
+    QListWidget *m_extras;
+    void showExtras();
+    OptionList withExtras() const;
 };

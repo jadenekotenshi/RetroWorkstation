@@ -19,30 +19,6 @@
 #include <QStackedWidget>
 #include <QTreeWidget>
 
-bool parseForward(const QString &text, Forward *f)
-{
-    static const QRegularExpression re("^(tcp|udp|):([^:]*):(\\d+)-([^:]*):(\\d+)$");
-    const auto m = re.match(text);
-    if (!m.hasMatch())
-        return false;
-    *f = {m.captured(1).isEmpty() ? "tcp" : m.captured(1), m.captured(2), m.captured(3), m.captured(4), m.captured(5)};
-    return true;
-}
-
-QString forwardText(const Forward &f)
-{
-    return QString("%1:%2:%3-%4:%5").arg(f.proto, f.hostAddr, f.hostPort, f.guestAddr, f.guestPort);
-}
-
-static QHBoxLayout *buttons(std::initializer_list<QPushButton *> l)
-{
-    auto *h = new QHBoxLayout;
-    for (QPushButton *b : l)
-        h->addWidget(b);
-    h->addStretch();
-    return h;
-}
-
 Editor::Editor(const Vm &v, QWidget *parent, Mode mode)
     : QDialog(parent), vm(v), m_viewOnly(mode == View), m_emus(Settings::emulators())
 {
@@ -59,7 +35,7 @@ Editor::Editor(const Vm &v, QWidget *parent, Mode mode)
     page(tr("Emulator"), enginePage());
     page(tr("Machine options"), machinePage());
     page(tr("Storage"), storagePage());
-    page(tr("Network"), networkPage());
+    page(tr("Network"), m_network = new NetworkBox(&vm.options));
     page(tr("Devices"), devicePage());
     page(tr("All options"), optionsPage());
     page(tr("Notes"), notesPage());
@@ -101,9 +77,9 @@ void Editor::lock()
     }
     for (PropertyTable *t : {m_machineProps, m_engineProps, m_deviceProps})
         t->setReadOnly();
-    for (QTableWidget *t : {m_forwards, m_options})
+    for (QTableWidget *t : {m_network->forwards, m_options})
         t->setEditTriggers(QTableWidget::NoEditTriggers);
-    for (QComboBox *c : {m_machine, m_cpu, m_vga, m_display, m_place, m_engine, m_backend, m_model}) {
+    for (QComboBox *c : {m_machine, m_cpu, m_vga, m_display, m_place, m_engine, m_network->backend, m_network->model}) {
         QPalette p = c->palette();              // there to be read, so not faint
         for (QPalette::ColorRole r : {QPalette::Text, QPalette::ButtonText, QPalette::WindowText})
             p.setColor(QPalette::Disabled, r, p.color(QPalette::Active, r));
@@ -181,7 +157,7 @@ void Editor::refresh()
         break;
     }
     case 3: fillStorage(); break;
-    case 4: fillNetwork(); break;
+    case 4: m_network->setLemu(m_lemu, vm.engine.isEmpty()); m_network->fill(); break;
     case 5: fillDevices(); break;
     case 6: fillOptions(); break;
     case 7: m_notes->setPlainText(vm.notes); break;
@@ -632,265 +608,6 @@ void Editor::fillEngine()
     }
     for (QWidget *x : std::initializer_list<QWidget *>{m_machine, m_cpu, m_vga, m_display, m_place, m_screen, m_boot, m_clock, m_emulator})
         x->setEnabled((!other || (x == m_machine && vm.engine == "previous")) && !(m_viewOnly && qobject_cast<QComboBox *>(x)));
-}
-
-// ---- network
-
-static const QStringList userKeys{"net", "host", "dns", "hostfwd", "guestfwd", "hostname", "restrict", "tftp", "bootfile",
-                                  "tftp-server-name", "smb", "smbserver", "ipv4", "ipv6", "dhcpstart", "domainname", "dnssearch"};
-
-QWidget *Editor::networkPage()
-{
-    auto *w = new QWidget;
-    auto *v = new QVBoxLayout(w);
-    m_nics = new QListWidget;
-    m_nics->setMaximumHeight(90);
-    v->addWidget(m_nics);
-    auto *add = new QPushButton(tr("Add card"));
-    auto *del = new QPushButton(tr("Remove card"));
-    v->addLayout(buttons({add, del}));
-    m_nicBox = new QWidget;
-    auto *f = new QFormLayout(m_nicBox);
-    f->setContentsMargins(0, 0, 0, 0);
-    f->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    m_backend = new QComboBox;
-    m_model = new QComboBox;
-    m_model->setEditable(true);
-    m_model->setInsertPolicy(QComboBox::NoInsert);
-    m_model->lineEdit()->setPlaceholderText(tr("the machine's own"));
-    m_ifname = new QLineEdit;
-    m_ifLabel = new QLabel(tr("This computer's interface:"));
-    m_mac = new QLineEdit;
-    m_mac->setPlaceholderText(tr("chosen by lemu"));
-    f->addRow(tr("Connected to:"), m_backend);
-    f->addRow(m_ifLabel, m_ifname);
-    f->addRow(tr("Card model:"), m_model);
-    f->addRow(tr("Ethernet address:"), m_mac);
-    m_forwardBox = new QWidget;
-    auto *fv = new QVBoxLayout(m_forwardBox);
-    fv->setContentsMargins(0, 0, 0, 0);
-    fv->addWidget(new QLabel(tr("Ports on this computer that lead to the guest:")));
-    m_forwards = new QTableWidget(0, 5);
-    m_forwards->setHorizontalHeaderLabels({tr("Protocol"), tr("Here: address"), tr("Here: port"), tr("Guest address"), tr("Guest port")});
-    m_forwards->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    m_forwards->verticalHeader()->hide();
-    fv->addWidget(m_forwards);
-    auto *fadd = new QPushButton(tr("Add port"));
-    auto *fdel = new QPushButton(tr("Remove port"));
-    fv->addLayout(buttons({fadd, fdel}));
-    f->addRow(m_forwardBox);
-    v->addWidget(m_nicBox, 1);
-    v->addStretch();
-
-    connect(m_nics, &QListWidget::currentRowChanged, this, [this] {
-        m_userSettings.clear();
-        showNic();
-    });
-    connect(add, &QPushButton::clicked, this, [this] {
-        vm.options.removeIf([](const Option &o) { return (o.name == "nic" || o.name == "net") && o.value == "none"; });
-        vm.options.append({"nic", "user", true});
-        fillNetwork(int(vm.options.nics().size()) - 1);
-    });
-    connect(del, &QPushButton::clicked, this, [this] {
-        const NetInfo n = currentNic();
-        if (n.backend < 0)
-            return;
-        const int hi = qMax(n.backend, n.device), lo = qMin(n.backend, n.device);
-        vm.options.removeAt(hi);
-        if (lo >= 0)
-            vm.options.removeAt(lo);
-        // without any, lemu would add its default card again
-        if (vm.options.nics().isEmpty() && vm.options.find("nic") < 0 && vm.options.find("net") < 0)
-            vm.options.append({"nic", "none", true});
-        fillNetwork();
-    });
-    connect(m_backend, &QComboBox::activated, this, [this] { setBackend(m_backend->currentData().toString()); });
-    connect(m_model, &QComboBox::currentTextChanged, this, [this](const QString &t) {
-        if (!m_loading)
-            setCard("model", t.trimmed());
-    });
-    connect(m_mac, &QLineEdit::textEdited, this, [this](const QString &t) { setCard("mac", t.trimmed()); });
-    connect(m_ifname, &QLineEdit::textEdited, this, [this](const QString &t) {
-        const NetInfo n = currentNic();
-        if (n.backend < 0)
-            return;
-        Props p(vm.options[n.backend].value);
-        const QString key = n.type == "bridge" ? "br" : "ifname";
-        if (t.trimmed().isEmpty())
-            p.remove(key);
-        else
-            p.set(key, t.trimmed());
-        vm.options[n.backend].value = p.toString();
-    });
-    connect(m_forwards, &QTableWidget::cellChanged, this, [this] {
-        if (!m_loading)
-            saveForwards();
-    });
-    connect(fadd, &QPushButton::clicked, this, [this] {
-        int port = 2323;
-        QStringList used;
-        for (int r = 0; r < m_forwards->rowCount(); ++r)
-            used << m_forwards->item(r, 2)->text();
-        while (used.contains(QString::number(port)))
-            ++port;
-        m_loading = true;
-        const int r = m_forwards->rowCount();
-        m_forwards->insertRow(r);
-        const QStringList cells{"tcp", "127.0.0.1", QString::number(port), QString(), "23"};
-        for (int c = 0; c < 5; ++c)
-            m_forwards->setItem(r, c, new QTableWidgetItem(cells[c]));
-        m_loading = false;
-        saveForwards();
-    });
-    connect(fdel, &QPushButton::clicked, this, [this] {
-        m_forwards->removeRow(m_forwards->currentRow());
-        saveForwards();
-    });
-    return w;
-}
-
-NetInfo Editor::currentNic() const
-{
-    const QList<NetInfo> l = vm.options.nics();
-    const int n = m_nics->currentRow();
-    return n >= 0 && n < l.size() ? l[n] : NetInfo{};
-}
-
-void Editor::fillNetwork(int select)
-{
-    {
-        const QSignalBlocker b(m_nics);
-        m_nics->clear();
-        int k = 1;
-        for (const NetInfo &n : vm.options.nics())
-            m_nics->addItem(tr("Card %1: %2, %3").arg(k++).arg(n.model.isEmpty() ? tr("the machine's own") : n.model,
-                                                             n.type == "user" ? tr("private network (NAT)") : n.type));
-        m_nics->setCurrentRow(select);
-    }
-    showNic();
-}
-
-void Editor::showNic()
-{
-    const bool was = m_loading;
-    m_loading = true;
-    const NetInfo n = currentNic();
-    m_nicBox->setVisible(n.backend >= 0);
-    if (n.backend >= 0) {
-        const Props p(vm.options[n.backend].value);
-        m_backend->clear();
-        m_backend->addItem(tr("Private network (NAT)"), "user");
-#ifdef Q_OS_MACOS
-        m_backend->addItem(tr("Bridged: on your network"), "vmnet-bridged");
-        m_backend->addItem(tr("Shared with this Mac and other VMs"), "vmnet-shared");
-        m_backend->addItem(tr("Only this Mac and other VMs"), "vmnet-host");
-#else
-        m_backend->addItem(tr("Bridge"), "bridge");
-        m_backend->addItem(tr("TAP interface"), "tap");
-#endif
-        if (m_backend->findData(n.type) < 0)
-            m_backend->addItem(n.type, n.type);
-        m_backend->setCurrentIndex(m_backend->findData(n.type));
-        const bool named = n.type == "vmnet-bridged" || n.type == "bridge" || n.type == "tap";
-        m_ifname->setVisible(named);
-        m_ifLabel->setVisible(named);
-        m_ifname->setText(p.get(n.type == "bridge" ? "br" : "ifname"));
-        m_model->clear();
-        m_model->addItem(QString());
-        if (m_lemu)
-            for (const Device &d : m_lemu->devices)
-                if (d.category == "Network")
-                    m_model->addItem(d.name);
-        m_model->setCurrentText(n.model);
-        m_mac->setText(n.mac);
-        m_forwardBox->setVisible(n.type == "user");
-        m_forwards->setRowCount(0);
-        for (const Props::Item &i : p.items) {
-            Forward f;
-            if (i.key != "hostfwd" || !parseForward(i.value, &f))
-                continue;
-            const int r = m_forwards->rowCount();
-            m_forwards->insertRow(r);
-            const QStringList cells{f.proto, f.hostAddr, f.hostPort, f.guestAddr, f.guestPort};
-            for (int c = 0; c < 5; ++c)
-                m_forwards->setItem(r, c, new QTableWidgetItem(cells[c]));
-        }
-    }
-    m_loading = was;
-}
-
-void Editor::setBackend(const QString &type)
-{
-    const NetInfo n = currentNic();
-    if (n.backend < 0 || n.type == type)
-        return;
-    Props p(vm.options[n.backend].value), user;
-    if (n.type == "user") {                     // kept until the card or the window is left
-        user.items = p.items;
-        user.items.removeIf([](const Props::Item &i) { return !userKeys.contains(i.key); });
-        m_userSettings[QString::number(n.backend)] = user.toString();
-        p.items.removeIf([](const Props::Item &i) { return !i.bare && userKeys.contains(i.key); });
-    }
-    p.remove("ifname");
-    p.remove("br");
-    p.setType(type);
-    if (type == "user")
-        p.items << Props(m_userSettings.value(QString::number(n.backend))).items;
-    else if (type == "vmnet-bridged")
-        p.set("ifname", "en0");
-    else if (type == "bridge")
-        p.set("br", "br0");
-    vm.options[n.backend].value = p.toString();
-    fillNetwork(m_nics->currentRow());
-}
-
-void Editor::setCard(const QString &key, const QString &value)
-{
-    const NetInfo n = currentNic();
-    if (n.backend < 0)
-        return;
-    const int at = n.nic ? n.backend : n.device;
-    if (at < 0)
-        return;
-    Props p(vm.options[at].value);
-    const bool device = vm.options[at].name == "device", net = vm.options[at].name == "net";
-    if (key == "model" && device) {
-        if (!value.isEmpty())
-            p.setType(value);
-    } else {
-        const QString k = key == "mac" && net ? "macaddr" : key;
-        if (value.isEmpty())
-            p.remove(k);
-        else
-            p.set(k, value);
-    }
-    vm.options[at].value = p.toString();
-}
-
-void Editor::saveForwards()
-{
-    const NetInfo n = currentNic();
-    if (n.backend < 0)
-        return;
-    Props p(vm.options[n.backend].value);
-    p.items.removeIf([](const Props::Item &i) {         // odd ones are not in the table: keep them
-        Forward f;
-        return i.key == "hostfwd" && parseForward(i.value, &f);
-    });
-    for (int r = 0; r < m_forwards->rowCount(); ++r) {
-        const auto cell = [&](int c) { return m_forwards->item(r, c) ? m_forwards->item(r, c)->text().trimmed() : QString(); };
-        const Forward f{cell(0).toLower(), cell(1), cell(2), cell(3), cell(4)};
-        Forward check;
-        const bool good = parseForward(forwardText(f), &check);
-        m_loading = true;
-        for (int c = 0; c < 5; ++c)
-            if (m_forwards->item(r, c))
-                m_forwards->item(r, c)->setBackground(good ? QBrush() : QBrush(QColor(200, 60, 50, 70)));
-        m_loading = false;
-        if (good)
-            p.items << Props::Item{"hostfwd", forwardText(f), false};
-    }
-    vm.options[n.backend].value = p.toString();
 }
 
 // ---- devices

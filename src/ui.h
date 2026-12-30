@@ -11,7 +11,9 @@
 #include <functional>
 
 class QComboBox;
+class QHBoxLayout;
 class QLineEdit;
+class QPushButton;
 class QSpinBox;
 
 struct Settings {
@@ -24,6 +26,7 @@ struct Settings {
     static void setScreenPlace(const QString &place);
 };
 
+QHBoxLayout *buttons(std::initializer_list<QPushButton *> l);       // side by side at the left
 QIcon archIcon(const QString &arch);
 QString fileFilter(FileRef::Role role);
 // Last folder used, remembered per kind of file.
