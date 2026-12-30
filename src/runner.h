@@ -8,7 +8,7 @@
 #include "vm.h"
 #include <QElapsedTimer>
 #include <QJsonObject>
-#include <QLocalSocket>
+#include "localsocket.h"
 #include <QTcpSocket>
 #include <QTimer>
 #include <functional>
@@ -83,7 +83,7 @@ private:
     qint64 m_pid = 0;
     bool m_ready = false, m_clean = false;
     int m_nextId = 1;
-    QLocalSocket m_local;
+    LocalSocket m_local;
     QTcpSocket m_tcp;
     QIODevice *m_socket = &m_local;
     QTimer m_retry;

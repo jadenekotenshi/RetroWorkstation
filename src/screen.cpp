@@ -44,6 +44,8 @@ int qnumOf(const QKeyEvent *e)
 #ifdef Q_OS_MACOS
     const quint32 n = e->nativeVirtualKey();
     return n < 256 ? macKeys[n] : 0;
+#elif defined(Q_OS_WIN)
+    return windowsKey(e->nativeScanCode());
 #else
     const quint32 n = e->nativeScanCode();      // X11 and Wayland add 8
     return n >= 8 && n < 264 ? linuxKeys[n - 8] : 0;
@@ -62,9 +64,9 @@ ScreenView::ScreenView(QWidget *parent) : QWidget(parent)
     m_awake.setInterval(150);
     connect(&m_awake, &QTimer::timeout, this, &ScreenView::stayAwake);
     m_awake.start();
-    connect(&m_socket, &QLocalSocket::connected, this, [this] { m_retry.stop(); });
-    connect(&m_socket, &QLocalSocket::readyRead, this, &ScreenView::read);
-    connect(&m_socket, &QLocalSocket::disconnected, this, [this] {
+    connect(&m_socket, &LocalSocket::connected, this, [this] { m_retry.stop(); });
+    connect(&m_socket, &LocalSocket::readyRead, this, &ScreenView::read);
+    connect(&m_socket, &LocalSocket::disconnected, this, [this] {
         release();
         reset();
         if (!m_name.isEmpty())
@@ -107,7 +109,7 @@ void ScreenView::reset()
 
 void ScreenView::connectNow()
 {
-    if (m_socket.state() == QLocalSocket::UnconnectedState)
+    if (m_socket.state() == LocalSocket::UnconnectedState)
         m_socket.connectToServer(m_name);
 }
 

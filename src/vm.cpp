@@ -29,9 +29,6 @@ static Props readSettings(const QJsonValue &v)
 
 QString Vm::place(const QString &usual) const
 {
-#ifdef Q_OS_WIN
-    return "window";                            // no local sockets for VNC there
-#endif
     if (!engine.isEmpty() || screen == "window")
         return "window";
     if (!screen.isEmpty())

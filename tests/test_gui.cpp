@@ -286,6 +286,9 @@ private slots:
     // RW_TEST_SCRIPTS: a folder of run scripts to try.
     // A pretend server that sends its data in awkward pieces.
     void screenProtocol() {
+#ifdef Q_OS_WIN
+        QSKIP("a QLocalServer is something else here");
+#endif
         const auto hex = [](const char *h) { return QByteArray::fromHex(h); };
         const QString name = QDir::tempPath() + "/rws-test-" + QString::number(QCoreApplication::applicationPid());
         QLocalServer server;
@@ -388,6 +391,10 @@ private slots:
         QCOMPARE(int(linuxKeys[103]), 0xc8);
     }
     void screenPlace() {
+        QCOMPARE(windowsKey(0x1e), 0x1e);       // A
+        QCOMPARE(windowsKey(0x11d), 0x9d);      // right Control
+        QCOMPARE(windowsKey(0x148), 0xc8);      // up
+        QCOMPARE(windowsKey(0x145), 0x45);
         Vm v;
         v.arch = "sparc";
         v.options = {{"M", "SS-20", true}, {"vga", "cg14", true}};
@@ -730,11 +737,16 @@ private slots:
                 return nullptr;
             };
             QTRY_VERIFY_WITH_TIMEOUT(button("Floppy: empty") && button("CD: empty"), 10000);
+#ifndef Q_OS_WIN                                 // lemu has no such pipes there
             QTRY_VERIFY_WITH_TIMEOUT(light->isVisible(), 3000);
             bool in = false, out = false;       // it asks for an address and gets one
             QTRY_VERIFY_WITH_TIMEOUT((in |= light->lit(false), out |= light->lit(true), in && out), 30000);
             QVERIFY(light->toolTip().contains("Received"));
             QVERIFY(QDir(QDir::tempPath()).entryList({QFileInfo(view->socketName()).completeBaseName() + ".in"}, QDir::System).isEmpty());
+#else
+            QVERIFY(!light->isVisible());
+            QTRY_VERIFY(!view->image().isNull());
+#endif
 
             auto *r = m.findChild<Runner *>();
             QAbstractButton *was = button("Floppy");

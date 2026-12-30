@@ -63,10 +63,6 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent)
     sh->addWidget(label);
     sh->addWidget(m_screen);
     sh->addStretch();
-#ifdef Q_OS_WIN
-    label->hide();
-    m_screen->hide();
-#endif
     v->addLayout(sh);
     auto *b = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     v->addWidget(b);

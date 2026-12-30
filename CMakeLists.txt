@@ -20,9 +20,13 @@ add_library(core STATIC
   src/combos.cpp src/combos.h
   src/archive.cpp src/archive.h
   src/exchange.cpp src/exchange.h
+  src/localsocket.cpp src/localsocket.h
   src/runner.cpp src/runner.h)
 target_include_directories(core PUBLIC src)
 target_link_libraries(core PUBLIC Qt6::Core Qt6::Network)
+if(WIN32)
+  target_link_libraries(core PRIVATE ws2_32)
+endif()
 find_path(ZSTD_INCLUDE zstd.h REQUIRED)
 find_library(ZSTD_LIBRARY NAMES zstd zstd_static REQUIRED)
 target_include_directories(core PRIVATE ${ZSTD_INCLUDE})
@@ -54,6 +58,10 @@ if(APPLE)
   set_source_files_properties(packaging/macos/RetroWorkstation.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
   set_target_properties(RetroWorkstation PROPERTIES
     MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Info.plist.in)
+endif()
+if(WIN32)
+  enable_language(RC)
+  target_sources(RetroWorkstation PRIVATE packaging/windows/RetroWorkstation.rc)
 endif()
 set_target_properties(RetroWorkstation PROPERTIES
   WIN32_EXECUTABLE ON MACOSX_BUNDLE ON

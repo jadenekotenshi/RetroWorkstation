@@ -2,7 +2,7 @@
 // A guest's screen, keyboard and mouse, over lemu's VNC server on a local socket.
 #pragma once
 #include <QImage>
-#include <QLocalSocket>
+#include "localsocket.h"
 #include <QSet>
 #include <QTimer>
 #include <QWidget>
@@ -57,7 +57,7 @@ private:
     QPoint toGuest(const QPointF &p) const;
 
     QString m_name;
-    QLocalSocket m_socket;
+    LocalSocket m_socket;
     QTimer m_retry, m_awake;
     QImage m_image;
     Step m_step = Version;

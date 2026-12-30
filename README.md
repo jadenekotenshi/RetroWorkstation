@@ -30,12 +30,13 @@ inspired by [AQEMU](https://github.com/tobimensch/aqemu); it shares no code with
 
 ## Status
 
-Early: version 0.7. Developed on macOS. On Linux it was tried on Debian 13 and forky, both
+Early: version 0.8. Developed on macOS. On Linux it was tried on Debian 13 and forky, both
 64-bit ARM: it builds, and on Debian 13 the screen, drive buttons, screenshots, keys and network
-light work with lemu's guests, and an installed Solaris 8 runs on an Ultra 2. Windows has code for it that has not been tried.
+light work with lemu's guests, and an installed Solaris 8 runs on an Ultra 2. On Windows 11 it was
+tried on one PC, with lemu built there: Solaris 8 starts on an Ultra 2 there too, but taking the
+mouse and keyboard was not tried.
 
-- The built-in screen is for lemu only. IRIS, es40 and Previous open their own window,
-  and so does lemu on Windows.
+- The built-in screen is for lemu only. IRIS, es40 and Previous open their own window.
 - Taking the mouse needs X11 on Linux; Wayland does not let programs move the pointer.
 - In IRIS, IRIX 6.5 on an Indy was tried, and in Previous, NeXTSTEP 3.3. In es40,
   NetBSD 10.0 and OpenBSD 7.8 were installed on an ES40 and start from its disk, as text
@@ -84,6 +85,14 @@ On Debian 13 or newer:
 This adds RetroWorkstation to the menu, and `retroworkstation` as a command. The package fits
 the Debian it was made on and newer ones. Without a package, use the two `cmake` lines
 for macOS, without `-G Ninja` and the Homebrew path, and start `build/retroworkstation`.
+
+On Windows, in the UCRT64 shell of [MSYS2](https://www.msys2.org):
+
+    pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,qt6-base,zstd}
+    tools/windows.sh
+
+This makes the folder `build-win/RetroWorkstation`, which runs without MSYS2. A folder named
+`lemu` beside it is found without any settings.
 
 Then open Settings and add the folder of your lemu: its source or build folder, or
 an unpacked kit, or the folder those are in. With several lemus, a VM uses the first one

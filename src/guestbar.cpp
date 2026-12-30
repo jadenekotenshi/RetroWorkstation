@@ -134,8 +134,9 @@ void GuestBar::show(const Vm &vm, Runner *r)
     m_shot->setToolTip(r->full() ? tr("Save a picture of the guest's screen")
                                  : tr("%1 cannot give RetroWorkstation a picture of its screen").arg(Engine::label(vm.engine)));
     m_keys->setToolTip(tr("Press keys in the guest that this keyboard does not have, or that this computer keeps for itself"));
-    r->media([this, r = QPointer<Runner>(r)](const QList<Medium> &l) {
-        if (r && r == m_runner)
+    // The window may be closed before the answer comes.
+    r->media([this, self = QPointer<GuestBar>(this), r = QPointer<Runner>(r)](const QList<Medium> &l) {
+        if (self && r && r == m_runner)
             drives(l);
     });
 }

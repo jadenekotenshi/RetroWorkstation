@@ -43,14 +43,14 @@ static QString startedAt(qint64 pid)
 Runner::Runner(const QString &dir, QObject *parent) : QObject(parent), m_dir(dir)
 {
     connect(&m_retry, &QTimer::timeout, this, &Runner::tryConnect);
-    connect(&m_local, &QLocalSocket::readyRead, this, &Runner::readLines);
+    connect(&m_local, &LocalSocket::readyRead, this, &Runner::readLines);
     connect(&m_tcp, &QTcpSocket::readyRead, this, &Runner::readLines);
     const auto gone = [this] {
         // it shuts the socket a moment before it is gone and its disks are free
         m_ready = false;
         watch();
     };
-    connect(&m_local, &QLocalSocket::disconnected, this, gone);
+    connect(&m_local, &LocalSocket::disconnected, this, gone);
     connect(&m_tcp, &QTcpSocket::disconnected, this, gone);
 }
 
@@ -108,17 +108,12 @@ bool Runner::start(const Launch &launch, QString *error)
     if (launch.qmpSocket) {
         // Unix socket names are limited to about 100 bytes, so not in the VM's folder
         const QString id = "rws-" + QUuid::createUuid().toString(QUuid::Id128).left(12);
-#ifdef Q_OS_WIN
-        m_socketName = id;
-        args << "-qmp" << "pipe:" + id;
-#else
         m_socketName = QDir::tempPath() + '/' + id;
         args << "-qmp" << "unix:" + m_socketName + ",server=on,wait=off";
         if (launch.screen) {
             m_screen = m_socketName + ".vnc";
             args << "-vnc" << "unix:" + m_screen + ",lock-key-sync=off";
         }
-#endif
     }
     QFile::remove(logFile());
     QProcess p;
@@ -183,7 +178,7 @@ bool Runner::attach()
     // socket cannot, and without one the start time tells.
     bool ours = alive();
     if (ours && !m_socketName.isEmpty()) {
-        QLocalSocket probe;
+        LocalSocket probe;
         probe.connectToServer(m_socketName);
         ours = probe.waitForConnected(500);
         probe.abort();
@@ -217,11 +212,11 @@ void Runner::tryConnect()
         if (m_tcp.state() == QAbstractSocket::ConnectedState)
             m_retry.stop();
     } else if (!m_socketName.isEmpty()) {
-        if (m_local.state() == QLocalSocket::UnconnectedState) {
+        if (m_local.state() == LocalSocket::UnconnectedState) {
             m_socket = &m_local;
             m_local.connectToServer(m_socketName);
         }
-        if (m_local.state() == QLocalSocket::ConnectedState)
+        if (m_local.state() == LocalSocket::ConnectedState)
             m_retry.stop();
     } else if (m_state == Starting && m_since.elapsed() > 1500)
         setState(Running);                      // nothing to ask: a config it dislikes ends it sooner
@@ -239,12 +234,10 @@ void Runner::ended()
     m_filters.clear();
     m_traffic.reset();
     QFile::remove(m_dir + "/run.json");
-#ifndef Q_OS_WIN
     if (!m_socketName.isEmpty())
         QFile::remove(m_socketName);
     if (!m_screen.isEmpty())
         QFile::remove(m_screen);
-#endif
     // Only lemu says goodbye; the others may simply have had their window closed.
     const bool early = m_state == Starting || (m_socketName.isEmpty() && m_since.elapsed() < 5000);
     const bool clean = m_clean || (m_socketName.isEmpty() && !early && !logTail().contains("Emulator Failure"));
@@ -405,6 +398,7 @@ void Runner::powerButton() { command("system_powerdown"); }
 void Runner::powerOff(bool force)
 {
     if (!force && m_socketName.size()) {
+        m_clean = true;                         // on Windows its goodbye can get lost
         command("quit");
         return;
     }

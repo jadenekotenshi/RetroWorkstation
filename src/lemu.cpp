@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QProcess>
@@ -18,7 +19,7 @@ static const QString exe = ".exe";
 static const QString exe;
 #endif
 
-QProcessEnvironment emulatorEnvironment(const QString &binary)
+QProcessEnvironment emulatorEnvironment([[maybe_unused]] const QString &binary)
 {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
 #ifndef Q_OS_WIN
@@ -46,25 +47,35 @@ QList<QJsonObject> askQmp(const QString &binary, const QList<QJsonObject> &comma
     QList<QJsonObject> all = commands;
     all.prepend({{"execute", "qmp_capabilities"}});
     all.append({{"execute", "quit"}});
-    QByteArray in;
-    for (int i = 0; i < all.size(); ++i) {
-        all[i]["id"] = i;
-        in += QJsonDocument(all[i]).toJson(QJsonDocument::Compact) + '\n';
-    }
     QList<QJsonObject> out(commands.size());
-    // stdin stays open: lemu may stop reading once it sees the end
-    if (!p.waitForStarted(5000) || p.write(in) < 0 || !p.waitForFinished(15000)) {
-        if (error)
-            *error = p.errorString();
+    // One at a time: on Windows lemu loses what arrives while it is busy. And stdin
+    // stays open, since lemu may stop reading once it sees the end.
+    bool ok = p.waitForStarted(5000);
+    QElapsedTimer time;
+    time.start();
+    for (int i = 0; ok && i < all.size(); ++i) {
+        all[i]["id"] = i;
+        ok = p.write(QJsonDocument(all[i]).toJson(QJsonDocument::Compact) + '\n') > 0;
+        for (bool answered = i + 1 == all.size(); ok && !answered;) {
+            while (!answered && p.canReadLine())
+                if (const QJsonObject o = QJsonDocument::fromJson(p.readLine()).object(); o["id"].toInt(-1) == i) {
+                    answered = true;
+                    if (i > 0)
+                        out[i - 1] = o;
+                }
+            if (!answered)
+                ok = p.waitForReadyRead(int(qMax<qint64>(1, 15000 - time.elapsed())));
+        }
+    }
+    if (!ok || !p.waitForFinished(15000)) {
+        if (error) {
+            *error = QString::fromLocal8Bit(p.readAllStandardError()).trimmed();
+            if (error->isEmpty())
+                *error = p.errorString();
+        }
         p.kill();
         p.waitForFinished(1000);
         return out;
-    }
-    for (const QByteArray &line : p.readAllStandardOutput().split('\n')) {
-        const QJsonObject o = QJsonDocument::fromJson(line).object();
-        const int id = o["id"].toInt(-1) - 1;
-        if (o.contains("id") && id >= 0 && id < out.size())
-            out[id] = o;
     }
     if (error && p.exitCode() != 0)
         *error = QString::fromLocal8Bit(p.readAllStandardError()).trimmed();
@@ -118,7 +129,7 @@ QSharedPointer<Lemu> Lemu::probe(const QString &binary, QString *error)
             r->kill();
             r->waitForFinished(1000);
         }
-        text << QString::fromUtf8(r->readAllStandardOutput());
+        text << QString::fromUtf8(r->readAllStandardOutput()).remove('\r');
     }
     auto l = QSharedPointer<Lemu>::create();
     l->binary = binary;
@@ -271,6 +282,9 @@ QStringList Emulators::everywhere() const
     for (const QString &f : folders)
         for (const QString &sub : QDir(f).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name))
             l << places(f + '/' + sub);
+#ifdef Q_OS_WIN
+    l << places(QDir::cleanPath(QCoreApplication::applicationDirPath() + "/../lemu"));     // installed side by side
+#endif
     l.removeDuplicates();
     return l;
 }
@@ -324,7 +338,7 @@ QStringList Emulators::arches() const
     static const QRegularExpression re("^qemu-system-([a-z0-9_]+)(\\.exe)?$");
     for (const QString &w : where)
         for (const QString &n : QDir(w).entryList({"qemu-system-*"}, QDir::Files | QDir::Executable))
-            if (const auto m = re.match(n); m.hasMatch())
+            if (const auto m = re.match(n); m.hasMatch() && !(m.hasCaptured(2) && m.captured(1).endsWith('w')))    // the ones without a console
                 s << m.captured(1);
     QStringList l(s.begin(), s.end());
     l.sort();
