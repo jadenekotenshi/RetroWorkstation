@@ -151,7 +151,7 @@ void Editor::refresh()
     case 2: {
         const QList<Property> p = m_lemu ? m_lemu->machineProperties(vm.machine()) : QList<Property>();
         m_machineNote->setText(p.isEmpty() ? tr("lemu reports no options of its own for %1.").arg(vm.machine())
-                                           : tr("Options only <b>%1</b> has. Bold ones are set in this VM.").arg(vm.machine()));
+                                           : tr("Options of <b>%1</b>. Bold ones are set in this VM.").arg(vm.machine()));
         Props now(vm.options.value("M"));
         m_machineProps->show(p, now);
         break;

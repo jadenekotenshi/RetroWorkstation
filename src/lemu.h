@@ -27,7 +27,7 @@ public:
     QStringList launchArgs;               // -L for firmware kept beside the binary
 
     const Machine *machine(const QString &name) const;    // by name or alias
-    // Options only this machine has, eg hpux-idle on the B160L.
+    // Options not every machine has or uses, eg hpux-idle on the B160L.
     QList<Property> machineProperties(const QString &machine);
     QList<Property> deviceProperties(const QString &device);
 

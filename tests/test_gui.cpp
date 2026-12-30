@@ -1148,6 +1148,50 @@ private slots:
         QCOMPARE(e.vm.options.drives().size(), 2);
         shot(&e, "editor2-cd");
     }
+    // Set under Machine options, and seen by lemu.
+    void usbOption() {
+        const QString lemu = Settings::emulators().find("i386");
+        if (lemu.isEmpty())
+            QSKIP("no lemu for i386");
+        for (const QString &want : {QString("on"), QString("off"), QString()}) {
+            Vm v;
+            v.dir = tmp.path() + "/usb" + want;
+            v.name = "USB";
+            v.arch = "i386";
+            v.display = "none";
+            v.options = {{"M", want.isEmpty() ? "pc,usb=on" : "pc", true}, {"m", "64", true}, {"nic", "none", true}};
+            Editor e(v);
+            e.show();
+            e.showPage(2);
+            QComboBox *c = nullptr;
+            for (QTableWidget *t : e.findChildren<QTableWidget *>())
+                for (int r = 0; t->isVisible() && r < t->rowCount(); ++r)
+                    if (t->item(r, 0)->text() == "usb") {
+                        c = qobject_cast<QComboBox *>(t->cellWidget(r, 1));
+                        t->scrollToItem(t->item(r, 0), QAbstractItemView::PositionAtCenter);
+                    }
+            QVERIFY(c);
+            QCOMPARE(c->itemText(0), "default: off");
+            c->setCurrentIndex(qMax(0, c->findData(want)));
+            QCOMPARE(e.vm.options.value("M"), want.isEmpty() ? QString("pc") : "pc,usb=" + want);
+            shot(&e, "usb" + want);
+            v = e.vm;
+            QVERIFY(v.save());
+            Launch launch;
+            QString error;
+            QVERIFY2(Engine::prepare(v, lemu, &launch, &error), qPrintable(error));
+            launch.args << Lemu::probe(lemu)->launchArgs;
+            Runner run(v.dir);
+            QVERIFY2(run.start(launch, &error), qPrintable(error));
+            QTRY_COMPARE_WITH_TIMEOUT(run.state(), Runner::Running, 10000);
+            QString pci;
+            run.command("human-monitor-command", {{"command-line", "info pci"}}, [&](const QJsonObject &o) { pci = o["return"].toString(); });
+            QTRY_VERIFY(!pci.isEmpty());
+            QCOMPARE(pci.contains("USB controller"), want == "on");
+            run.powerOff();
+            QTRY_COMPARE_WITH_TIMEOUT(run.state(), Runner::Stopped, 5000);
+        }
+    }
     void optionColumns() {
         PropertyTable t;
         t.resize(700, 300);

@@ -70,9 +70,20 @@ private slots:
             names << p.name;
         qInfo() << names;
         QVERIFY(names.contains("hpux-idle"));
-        QVERIFY(!names.contains("dtb"));
+        QVERIFY(!names.contains("dtb") && !names.contains("usb"));
         QCOMPARE(l->machine("715")->description, "HP 715/64 workstation");
         QVERIFY(!l->deviceProperties("scsi-hd").isEmpty());
+    }
+    void usbOption() {
+        const auto l = Lemu::probe(emus.find("i386"));
+        if (!l)
+            QSKIP("no lemu for i386");
+        const auto has = [&](const QString &machine) {
+            const QList<Property> all = l->machineProperties(machine);
+            return std::any_of(all.begin(), all.end(), [](const Property &p) { return p.name == "usb" && p.def == "off"; });
+        };
+        QVERIFY(has("pc") && has("q35"));
+        QVERIFY(!has("isapc"));
     }
     // The whole life of a VM, with a second Runner standing in for a
     // RetroWorkstation that was quit and opened again.

@@ -232,10 +232,18 @@ QList<Property> Lemu::machineProperties(const QString &name)
         QSet<QString> common;
         for (const Property &p : properties(r[1]))
             common << p.name;
+        // Every machine takes these two, but few do anything with them.
+        static const QRegularExpression usb("^(pc|microvm|g3beige|realview|versatile)");
         QList<Property> own;
-        for (const Property &p : properties(r[0]))
-            if (!common.contains(p.name) || p.name == "graphics")
+        for (Property p : properties(r[0])) {
+            const bool isUsb = p.name == "usb" || p.name == "usb1";
+            if (isUsb && p.def.isEmpty())
+                p.def = "off";
+            if (p.name == "usb")
+                p.description = QCoreApplication::translate("Lemu", "USB controller. Some older systems need it off, or keyboard and mouse do not work");
+            if (!common.contains(p.name) || p.name == "graphics" || (isUsb && usb.match(m->name).hasMatch()))
                 own << p;
+        }
         cache[key] = own;
     }
     return cache[key];
