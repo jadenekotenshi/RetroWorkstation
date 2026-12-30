@@ -90,15 +90,31 @@ void TrafficLight::paintEvent(QPaintEvent *)
 
 // ---- the row
 
-GuestBar::GuestBar(QWidget *parent) : QWidget(parent)
+GuestBar::GuestBar(bool power, QWidget *parent) : QWidget(parent), m_beside(power ? 1 : 2)
 {
-    m_rows = new QBoxLayout(QBoxLayout::LeftToRight, this);
+    m_rows = new QVBoxLayout(this);
     m_rows->setContentsMargins(0, 0, 0, 0);
+    m_top = new QHBoxLayout;
+    m_rows->addLayout(m_top);
+    m_power = new QWidget;
+    auto *ph = new QHBoxLayout(m_power);
+    ph->setContentsMargins(0, 0, 0, 0);
+    const auto control = [&](const QString &text, void (GuestBar::*signal)()) {
+        auto *b = new QPushButton(text);
+        b->setFocusPolicy(Qt::TabFocus);
+        connect(b, &QPushButton::clicked, this, signal);
+        ph->addWidget(b);
+        return b;
+    };
+    m_pause = control(tr("Pause"), &GuestBar::pause);
+    m_reset = control(tr("Reset..."), &GuestBar::reset);
+    control(tr("Turn off..."), &GuestBar::powerOff);
+    m_top->addWidget(m_power);
+    m_power->setVisible(power);
     m_drives = new QHBoxLayout;
     auto *tools = new QHBoxLayout;
-    m_rows->addLayout(m_drives);
-    m_rows->addLayout(tools, 1);
-    m_rows->setAlignment(m_drives, Qt::AlignLeft);
+    m_top->addLayout(m_drives);
+    m_top->addLayout(tools, 1);
     const auto button = [tools](const QString &text) {
         auto *b = new QPushButton(text);
         b->setFocusPolicy(Qt::TabFocus);
@@ -134,6 +150,8 @@ void GuestBar::show(const Vm &vm, Runner *r)
     m_light->watch(isHidden() ? nullptr : r);
     if (isHidden())
         return;
+    m_pause->setEnabled(r->full());
+    m_pause->setText(r->state() == Runner::Paused ? tr("Resume") : tr("Pause"));
     m_shot->setEnabled(r->full());
     m_shot->setToolTip(r->full() ? tr("Save or copy a picture of the guest's screen")
                                  : tr("%1 cannot give RetroWorkstation a picture of its screen").arg(Engine::label(vm.engine)));
@@ -143,6 +161,17 @@ void GuestBar::show(const Vm &vm, Runner *r)
         if (self && r && r == m_runner)
             drives(l);
     });
+}
+
+void GuestBar::place(bool below)
+{
+    if (below == m_below)
+        return;
+    m_below = below;
+    (below ? m_top : m_rows)->removeItem(m_drives);
+    m_drives->setParent(nullptr);
+    below ? m_rows->addLayout(m_drives) : m_top->insertLayout(1, m_drives);
+    m_rows->setAlignment(m_drives, Qt::AlignLeft);
 }
 
 void GuestBar::drives(const QList<Medium> &l)
@@ -162,7 +191,7 @@ void GuestBar::drives(const QList<Medium> &l)
             b->deleteLater();
         }
         m_buttons.clear();
-        m_rows->setDirection(l.size() > 2 ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+        place(l.size() > m_beside);
         for (int i = 0; i < l.size(); ++i) {
             auto *b = new QPushButton;
             b->setFocusPolicy(Qt::TabFocus);

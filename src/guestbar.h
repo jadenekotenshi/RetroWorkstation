@@ -31,16 +31,26 @@ private:
 class GuestBar : public QWidget {
     Q_OBJECT
 public:
-    explicit GuestBar(QWidget *parent = nullptr);
+    // With power: Pause, Reset and Turn off come first. A separate window has its own.
+    explicit GuestBar(bool power = false, QWidget *parent = nullptr);
+    void showPower(bool on) { m_power->setVisible(on); }
     void show(const Vm &vm, Runner *r);        // r: one that runs, or null to hide
     void fillKeys(QMenu *menu);                // for the menu bar too
 signals:
+    void pause();
+    void reset();
+    void powerOff();
     void screenshot(bool copy);                // to the clipboard, or to a file
     void aboutToAsk();                         // a menu or window needs the keyboard
 private:
     void drives(const QList<Medium> &l);
     void insert(int n);
-    QBoxLayout *m_rows, *m_drives;             // one row, or two with many drives
+    void place(bool below);                    // the drives: many get a row of their own
+    QBoxLayout *m_rows, *m_top, *m_drives;
+    const int m_beside;                        // so many drives fit in the first row
+    bool m_below = false;
+    QWidget *m_power;
+    QPushButton *m_pause, *m_reset;
     QList<QPushButton *> m_buttons;
     QList<Medium> m_media;
     QPushButton *m_shot, *m_keys;

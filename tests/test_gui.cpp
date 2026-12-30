@@ -760,6 +760,21 @@ private slots:
             QTRY_VERIFY(m.findChild<ScreenPanel *>()->fit->isEnabled());
             m.findChild<ScreenPanel *>()->fit->click();
             QVERIFY(tab->height() < tab->image().height() + 60);
+            // its own buttons, in the row above the tabs
+            auto *row = m.findChild<GuestBar *>();
+            const auto runs = [&] { return list->currentItem()->text().section('\n', 1); };
+            QVERIFY(press(row, "Pause"));
+            QTRY_COMPARE(runs(), "Paused");
+            QVERIFY(press(row, "Resume"));
+            QTRY_COMPARE(runs(), "Running");
+            answer("Yes");
+            QVERIFY(press(row, "Reset..."));
+            m.findChild<ScreenPanel *>()->full->setChecked(true);
+            for (QPushButton *b : row->findChildren<QPushButton *>())
+                QVERIFY(!b->isVisible() || b->text() != "Pause");
+            m.findChild<ScreenPanel *>()->full->setChecked(false);
+            shot(&m, "main-power");
+            QVERIFY(row->minimumSizeHint().width() < 680);      // so that the window need not grow
             QVERIFY(press(&m, "Separate window"));
             QTRY_VERIFY(window() && !tab->isVisible());
             one = window();
@@ -780,7 +795,7 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(!one && action("Start")->isEnabled(), 8000);
             list->setCurrentRow(1);
             answer("Turn off");
-            action("Turn off...")->trigger();
+            QVERIFY(press(m.findChild<GuestBar *>(), "Turn off..."));
             QTRY_VERIFY_WITH_TIMEOUT(action("Start")->isEnabled(), 8000);
         }
         Settings::setLibrary(before);

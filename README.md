@@ -130,6 +130,7 @@ lemu's text consoles, such as serial ports.
 
 The row above the tabs is for the running guest, also when it has a window of its own:
 
+- **Pause**, **Reset** and **Turn off**, as in the Machine menu.
 - **CD** and **Floppy**, one button for each drive, show what is in it and have
   Insert and Eject. With several CD drives, each says where it is: `SCSI 5` is SCSI ID 5,
   `IDE 1:0` the first drive on the second channel. lemu adds some drives by itself.

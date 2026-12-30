@@ -91,7 +91,10 @@ MainWindow::MainWindow()
     auto *detail = new QWidget;
     auto *dv = m_detail = new QVBoxLayout(detail);
     dv->addWidget(m_title);
-    m_guest = new GuestBar;
+    m_guest = new GuestBar(true);
+    connect(m_guest, &GuestBar::pause, this, [this] { pause(current()->dir); });
+    connect(m_guest, &GuestBar::reset, this, [this] { reset(*current(), this); });
+    connect(m_guest, &GuestBar::powerOff, this, [this] { powerOff(*current(), this); });
     dv->addWidget(m_guest);
     connect(m_guest, &GuestBar::screenshot, this, [this](bool copy) { takePicture(copy); });
     connect(m_guest, &GuestBar::aboutToAsk, m_screen, &ScreenView::release);
@@ -691,6 +694,7 @@ void MainWindow::setFull(bool on)
     // its row goes next to the screen's own controls, to leave the guest more room
     m_screenPage->move->setVisible(!on);
     m_screenPage->fit->setVisible(!on);
+    m_guest->showPower(!on);
     on ? m_screenPage->row->insertWidget(1, m_guest) : m_detail->insertWidget(1, m_guest);
     m_full->setText(on ? tr("Leave full screen") : tr("Full screen"));
     m_screen->setEnlarge(on);
