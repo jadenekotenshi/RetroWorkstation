@@ -293,8 +293,8 @@ double NewDiskDialog::gigabytes() const
 PropertyTable::PropertyTable(QWidget *parent) : QTableWidget(0, 3, parent)
 {
     setHorizontalHeaderLabels({tr("Option"), tr("Value"), tr("What it does")});
-    horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     horizontalHeader()->resizeSection(1, 170);
+    connect(horizontalHeader(), &QHeaderView::sectionResized, this, [this](int column) { m_moved |= column == 0 && !m_fitting; });
     horizontalHeader()->setStretchLastSection(true);
     verticalHeader()->hide();
     setEditTriggers(NoEditTriggers);
@@ -370,5 +370,10 @@ void PropertyTable::show(const QList<Property> &known, const Props &now)
         auto *what = new QTableWidgetItem(p.description == "on/off" || p.description == "on/off/auto" ? QString() : p.description);
         what->setToolTip(p.description);
         setItem(r, 2, what);
+    }
+    if (!m_moved) {                             // else it stays where the user put it
+        m_fitting = true;
+        resizeColumnToContents(0);
+        m_fitting = false;
     }
 }

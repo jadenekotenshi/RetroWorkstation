@@ -72,5 +72,5 @@ public:
 signals:
     void edited(const QString &key, const QString &value);     // empty: back to the default
 private:
-    bool m_readOnly = false;
+    bool m_readOnly = false, m_fitting = false, m_moved = false;
 };

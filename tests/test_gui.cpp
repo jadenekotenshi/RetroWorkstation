@@ -15,6 +15,7 @@
 #include "wizard.h"
 #include <QAction>
 #include <QElapsedTimer>
+#include <QHeaderView>
 #include <QLocalSocket>
 #include <QLocalServer>
 #include <QTimer>
@@ -921,6 +922,36 @@ private slots:
         with<QPushButton>(&e, "Add CD drive")->click();
         QCOMPARE(e.vm.options.drives().size(), 2);
         shot(&e, "editor2-cd");
+    }
+    void optionColumns() {
+        PropertyTable t;
+        t.resize(700, 300);
+        t.show({{"short", "str", "A thing", {}}, {"a-much-longer-name", "bool", "Another", "on"}}, Props());
+        t.QWidget::show();
+        auto *h = t.horizontalHeader();
+        const int fits = h->sectionSize(0);
+        QVERIFY(fits >= t.fontMetrics().horizontalAdvance("a-much-longer-name"));
+        const auto drag = [h](int column, int by) {     // the line at its right
+            const QPoint at(h->sectionViewportPosition(column) + h->sectionSize(column) - 1, h->height() / 2);
+            QTest::mousePress(h->viewport(), Qt::LeftButton, {}, at);
+            QTest::mouseMove(h->viewport(), at + QPoint(by / 2, 0));
+            QTest::mouseMove(h->viewport(), at + QPoint(by, 0));
+            QTest::mouseRelease(h->viewport(), Qt::LeftButton, {}, at + QPoint(by, 0));
+        };
+        t.show({{"x", "str", "A thing", {}}}, Props());
+        QVERIFY(h->sectionSize(0) < fits);      // fits each list until it is moved
+        const int was = h->sectionSize(0), value = h->sectionSize(1);
+        drag(0, 60);
+        QCOMPARE(h->sectionSize(0), was + 60);
+        QCOMPARE(h->sectionSize(1), value);
+        drag(1, 40);
+        QCOMPARE(h->sectionSize(1), value + 40);
+        drag(0, -30);
+        QCOMPARE(h->sectionSize(0), was + 30);
+        t.show({{"a-much-longer-name", "bool", "Another", "on"}}, Props());
+        QCOMPARE(h->sectionSize(0), was + 30);  // and stays there
+        QCOMPARE(h->sectionSize(1), value + 40);
+        shot(&t, "option-columns");
     }
     void drivePosition() {
         Vm v;
