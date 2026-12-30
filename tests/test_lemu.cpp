@@ -3,7 +3,10 @@
 #include "exchange.h"
 #include "lemu.h"
 #include "runner.h"
+#include "localsocket.h"
 #include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -130,6 +133,77 @@ private slots:
         QCOMPARE(failed.count(), 0);
         QVERIFY(!QFile::exists(v.dir + "/run.json"));
         QVERIFY(!r.attach());
+    }
+    // It answers one program at a time. To another it is still running, and stays on record.
+    void busyVm() {
+        const QString b = emus.find("i386");
+        if (b.isEmpty())
+            QSKIP("no lemu for i386");
+        QTemporaryDir tmp;
+        Vm v;
+        v.dir = tmp.path() + "/vm";
+        v.name = "busy";
+        v.arch = "i386";
+        v.display = "none";
+        v.options = {{"M", "pc", true}, {"m", "64", true}, {"nic", "none", true}};
+        QVERIFY(v.save());
+        QString e;
+        auto first = std::make_unique<Runner>(v.dir);
+        QVERIFY2(start(*first, v, b, Lemu::probe(b)->launchArgs, &e), qPrintable(e));
+        QTRY_COMPARE_WITH_TIMEOUT(first->state(), Runner::Running, 8000);
+
+        const QString file = v.dir + "/run.json";
+        const auto read = [&] {
+            QFile f(file);
+            return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+        };
+        const auto write = [&](const QJsonObject &o) {
+            QFile f(file);
+            return f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(o).toJson()) > 0;
+        };
+        const QJsonObject good = read();
+        QVERIFY(!good["started"].toString().isEmpty());
+        std::vector<std::unique_ptr<LocalSocket>> waiting;      // until it refuses
+        bool refused = false;
+        for (int i = 0; i < 20 && !refused; ++i) {
+            waiting.push_back(std::make_unique<LocalSocket>());
+            waiting.back()->connectToServer(good["socket"].toString());
+            refused = !waiting.back()->waitForConnected(300);
+        }
+        qInfo() << "refused:" << refused << "after" << waiting.size();
+        QJsonObject old = good;                 // as 0.8.3 and earlier wrote it
+        old.remove("started");
+#ifdef Q_OS_WIN
+        const QList<QJsonObject> records{good};
+#else
+        const QList<QJsonObject> records{good, old};
+#endif
+        for (const QJsonObject &o : records) {
+            QVERIFY(write(o));
+            Runner second(v.dir);
+            QVERIFY(second.attach());
+            QVERIFY(second.state() != Runner::Stopped);
+            QVERIFY(!second.start({}, &e));
+            QTest::qWait(300);
+            QCOMPARE(read(), o);
+        }
+        waiting.clear();
+        first.reset();                          // now there is room
+        {
+            Runner second(v.dir);
+            QVERIFY(second.attach());
+            QTRY_COMPARE_WITH_TIMEOUT(second.state(), Runner::Running, 5000);
+            second.powerOff();
+            QTRY_COMPARE_WITH_TIMEOUT(second.state(), Runner::Stopped, 5000);
+        }
+        QVERIFY(!QFile::exists(file));
+        QJsonObject other = good;               // the number now belongs to another program
+        other["pid"] = QCoreApplication::applicationPid();
+        other["started"] = "1";                 // it can be the same second here
+        QVERIFY(write(other));
+        Runner r(v.dir);
+        QVERIFY(!r.attach());
+        QVERIFY(!QFile::exists(file));
     }
     // RW_TEST_VM: a VM folder to boot, with a picture after RW_TEST_SECONDS.
     void boot() {

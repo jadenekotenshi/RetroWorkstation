@@ -17,6 +17,20 @@
 #include <signal.h>
 #endif
 
+#ifndef Q_OS_WIN
+static QString ps(qint64 pid, const QString &what)
+{
+    QProcess p;
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert("LC_ALL", "C");
+    env.insert("TZ", "UTC");
+    p.setProcessEnvironment(env);
+    p.start("ps", {"-ww", "-o", what, "-p", QString::number(pid)});
+    p.waitForFinished(2000);
+    return QString::fromUtf8(p.readAllStandardOutput()).simplified();
+}
+#endif
+
 // When a process started: tells it from a later one with the same number.
 static QString startedAt(qint64 pid)
 {
@@ -29,14 +43,7 @@ static QString startedAt(qint64 pid)
     }
     return QString::number((quint64(made.dwHighDateTime) << 32) | made.dwLowDateTime);
 #else
-    QProcess p;
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    env.insert("LC_ALL", "C");
-    env.insert("TZ", "UTC");
-    p.setProcessEnvironment(env);
-    p.start("ps", {"-o", "lstart=", "-p", QString::number(pid)});
-    p.waitForFinished(2000);
-    return QString::fromUtf8(p.readAllStandardOutput()).simplified();
+    return ps(pid, "lstart=");
 #endif
 }
 
@@ -134,8 +141,7 @@ bool Runner::start(const Launch &launch, QString *error)
     QJsonObject o{{"pid", m_pid}, {"socket", m_socketName}, {"port", m_port}, {"label", m_label}, {"screen", m_screen}};
     o["command"] = QJsonArray::fromStringList(QStringList(launch.program) + args);
     o["options"] = launch.options.toJson();
-    if (m_socketName.isEmpty())
-        o["started"] = startedAt(m_pid);
+    o["started"] = startedAt(m_pid);
     QFile run(m_dir + "/run.json");
     if (run.open(QIODevice::WriteOnly))
         run.write(QJsonDocument(o).toJson());
@@ -174,16 +180,24 @@ bool Runner::attach()
     m_screen = o["screen"].toString();
     m_port = o["port"].toInt();
     m_label = o["label"].toString("lemu");
-    // The process number may have been given to another program since; the
-    // socket cannot, and without one the start time tells.
+    // The process number may have been given to another program since: the start time
+    // tells, or the socket's name. A VM that refuses a connection can still be running,
+    // busy with another program, and its disks must not be opened twice.
     bool ours = alive();
-    if (ours && !m_socketName.isEmpty()) {
-        LocalSocket probe;
-        probe.connectToServer(m_socketName);
-        ours = probe.waitForConnected(500);
-        probe.abort();
-    } else if (ours)
-        ours = !o["started"].toString().isEmpty() && startedAt(m_pid) == o["started"].toString();
+    if (ours && (o["started"].toString().isEmpty() || startedAt(m_pid) != o["started"].toString())) {
+        ours = false;
+        if (!m_socketName.isEmpty()) {
+#ifndef Q_OS_WIN
+            ours = ps(m_pid, "command=").contains(m_socketName);
+#endif
+            if (!ours) {
+                LocalSocket probe;
+                probe.connectToServer(m_socketName);
+                ours = probe.waitForConnected(500);
+                probe.abort();
+            }
+        }
+    }
     if (!ours) {
         run.close();
         run.remove();
