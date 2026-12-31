@@ -116,6 +116,11 @@ programs are. Applications and PATH are searched as well.
    everything at once from an unpacked lemu kit. ROMs and NVRAM are copied into the
    VM's folder. Existing disks are used where they are, unless you ask for a copy.
 
+A PC can have SCSI besides its IDE channels. "Add SCSI controller", beside the disks in New and
+under Edit > Storage, lists the cards your lemu has, such as the Adaptec AHA-1540B and Symbios
+53C810, and says which ones the PC can start from. "New drives go on" then chooses between IDE and
+the card for each drive you add. The guest needs a driver for the card.
+
 To choose where a disk or CD drive is, select it under Edit > Storage and pick its SCSI ID or IDE
 position. Positions in use say by what, and choosing one swaps the two drives. Drives the machine
 places in another way, such as virtio disks, have no such choice.
@@ -242,7 +247,8 @@ options, so only use it on a lemu you trust. The second folder is a clone of
 `test_lemu` starts real VMs and skips itself without `RW_TEST_LEMU` (folders,
 separated by `:`). It also starts every template it has a lemu for, with empty
 stand-in files, and lists the ones lemu refuses. Those with a ROM or disk format
-that lemu checks are always refused there.
+that lemu checks are always refused there. `RW_TEST_AHA_ROM` names an AHA-1540B BIOS, to
+start a test disk from that card too.
 
 `test_engine` does the same for IRIS, es40 and Previous. `RW_TEST_ENGINES` has their
 folders, and `RW_TEST_ROMS` a folder with the ROMs es40 needs.

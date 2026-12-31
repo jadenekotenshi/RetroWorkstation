@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "editor.h"
+#include "controllers.h"
 #include "engine.h"
 #include <QFileInfo>
 #include <QStandardItemModel>
@@ -162,7 +163,11 @@ void Editor::refresh()
         m_machineProps->show(p, now);
         break;
     }
-    case 3: fillStorage(); break;
+    case 3:
+        m_controllers->setVm(m_lemu, vm.arch, vm.engine.isEmpty() && !m_viewOnly);
+        m_controllers->fill();
+        fillStorage();
+        break;
     case 4: m_network->setLemu(m_lemu, vm.engine.isEmpty()); m_network->fill(); break;
     case 5: fillDevices(); break;
     case 6: fillOptions(); break;
@@ -430,9 +435,14 @@ QWidget *Editor::storagePage()
     where->addWidget(m_position);
     where->addStretch();
     v->addLayout(where);
+    m_controllers = new ControllerBox(&vm.options);
+    m_controllers->nameRom = [this](const QString &p) {
+        return QDir(vm.dir) == QFileInfo(p).dir() ? QFileInfo(p).fileName() : QFileInfo(p).absoluteFilePath();
+    };
+    v->addWidget(m_controllers);
     v->addLayout(buttons({newDisk, oldDisk, cd, fd}));
     v->addLayout(buttons({file, empty, del}));
-    auto *hint = new QLabel(tr("A new disk is attached the same way as the last one in the list. "
+    auto *hint = new QLabel(tr("A new disk is attached the same way as the last one on its controller. "
                                "Removing a drive here never deletes its file. Choosing a position that is in use swaps the two drives. "
                                "An installed system may only start with its disk at the position it was installed on."));
     hint->setWordWrap(true);
@@ -458,7 +468,7 @@ QWidget *Editor::storagePage()
         const QString kind = Engine::readsQcow2(vm.engine) ? "disk%1.qcow2" : "disk%1.raw";
         while (QFileInfo::exists(vm.path(kind.arg(n))))
             ++n;
-        NewDiskDialog d(kind.arg(n), vm.options.nextDiskIsScsi(vm.arch), this);
+        NewDiskDialog d(kind.arg(n), vm.options.nextDiskIsScsi(vm.arch, m_controllers->current()), this);
         if (d.exec() != QDialog::Accepted)
             return;
         const QString error = createImage(m_emus.tool("qemu-img", m_emus.find(vm.arch)), vm.path(d.fileName()),
@@ -466,14 +476,14 @@ QWidget *Editor::storagePage()
         if (!error.isEmpty())
             QMessageBox::warning(this, tr("RetroWorkstation"), error);
         else
-            added(vm.options.addDisk(d.fileName(), d.format(), vm.arch));
+            added(vm.options.addDisk(d.fileName(), d.format(), vm.arch, m_controllers->current()));
     });
     connect(oldDisk, &QPushButton::clicked, this, [=, this] {
         const QString p = pickFile(this, FileRef::Disk);
         if (!p.isEmpty())
-            added(vm.options.addDisk(p, detectFormat(p), vm.arch));
+            added(vm.options.addDisk(p, detectFormat(p), vm.arch, m_controllers->current()));
     });
-    connect(cd, &QPushButton::clicked, this, [=, this] { added(vm.options.addCdrom({}, vm.cd, vm.arch)); });
+    connect(cd, &QPushButton::clicked, this, [=, this] { added(vm.options.addCdrom({}, vm.cd, vm.arch, m_controllers->current())); });
     connect(fd, &QPushButton::clicked, this, [=, this] { added(vm.options.addFloppy({}, {})); });
     const auto choose = [this] {
         const DriveInfo d = currentDrive();
@@ -555,9 +565,13 @@ void Editor::fillStorage()
 {
     const int row = m_drives->indexOfTopLevelItem(m_drives->currentItem());
     m_drives->clear();
+    const QList<ScsiCard> cards = vm.options.scsiCards();
     for (const DriveInfo &d : vm.options.drives(vm.arch)) {
+        QString place = d.place;                // which SCSI 3?
+        if (d.scsi && cards.size() > 1)
+            place += tr(" on %1").arg(d.group.isEmpty() ? tr("the first card") : d.group.section('.', 0, 0));
         const bool gone = !d.file.isEmpty() && !QFileInfo::exists(vm.path(d.file)) && !d.file.contains(':');
-        auto *i = new QTreeWidgetItem(m_drives, {d.place, roleName(d.role),
+        auto *i = new QTreeWidgetItem(m_drives, {place, roleName(d.role),
                                                  d.file.isEmpty() ? tr("(empty)") : gone ? tr("%1 (not there)").arg(d.file) : d.file,
                                                  d.format});
         i->setToolTip(2, d.file.isEmpty() ? QString() : vm.path(d.file));

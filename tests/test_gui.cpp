@@ -4,6 +4,7 @@
 #include "keymap.h"
 #include "guestbar.h"
 #include "screen.h"
+#include "controllers.h"
 #include "editor.h"
 #include "importdialog.h"
 #include "import.h"
@@ -357,6 +358,121 @@ private slots:
             run.powerOff();
             QTRY_COMPARE_WITH_TIMEOUT(run.state(), Runner::Stopped, 5000);
         }
+    }
+    // Clicks "Add SCSI controller..." and takes this card in its dialog.
+    void addCard(ControllerBox *box, const QString &type, const QString &rom = {}, const QString &picture = {}) {
+        QTimer::singleShot(0, [=] {
+            auto *d = qobject_cast<AddControllerDialog *>(QApplication::activeModalWidget());
+            if (!d)
+                return;
+            d->card->setCurrentIndex(d->card->findData(type));
+            d->romFile->setText(rom);
+            if (!picture.isEmpty())
+                shot(d, picture);
+            d->accept();
+        });
+        with<QPushButton>(box, "Add SCSI controller...")->click();
+    }
+    void scsiController() {
+        const QString lemu = Settings::emulators().find("i386");
+        if (lemu.isEmpty() || Settings::emulators().tool("qemu-img").isEmpty())
+            QSKIP("needs lemu for i386 and qemu-img");
+        const QString before = Settings::library();
+        const auto back = qScopeGuard([&] { Settings::setLibrary(before); });
+        Settings::setLibrary(tmp.path() + "/scsi");
+        const QString rom = tmp.path() + "/card.bin", old = tmp.path() + "/old2.img";
+        for (const QString &n : {rom, old}) {
+            QFile f(n);
+            QVERIFY(f.open(QIODevice::WriteOnly) && f.write(QByteArray(16384, '\0')) == 16384);
+        }
+        NewVmWizard w;
+        w.show();
+        QVERIFY(qobject_cast<GuestPage *>(w.currentPage())->choose("empty/i386"));
+        w.next();
+        w.currentPage()->findChildren<QLineEdit *>().first()->setText("Scsi");
+        w.next();
+        w.next();
+        auto *files = qobject_cast<FilesPage *>(w.currentPage());
+        QVERIFY(files);
+        auto *box = files->controllers;
+        QVERIFY(box->isVisible());
+        QCOMPARE(box->current(), OptionList::ide);
+        const auto size = w.vm.options.size();
+        addCard(box, "aha154x", rom, "scsi-card");
+        QCOMPARE(w.vm.options.size(), size + 1);
+        QCOMPARE(box->current(), "scsi0.0");
+        w.back();                               // and it is gone again
+        QCOMPARE(w.vm.options.size(), size);
+        w.next();
+        QCOMPARE(box->current(), OptionList::ide);
+        addCard(box, "aha154x", rom);
+        QVERIFY(AddControllerDialog::choices(*Lemu::probe(lemu), w.vm.options).first().type != "aha154x");
+        QTimer::singleShot(0, [] {
+            if (auto *d = qobject_cast<NewDiskDialog *>(QApplication::activeModalWidget()); d && d->findChild<ScsiSize *>())
+                d->accept();
+        });
+        with<QPushButton>(files, "Add new disk...")->click();
+        QCOMPARE(files->extras.size(), 1);
+        QCOMPARE(files->extras[0].on, "scsi0.0");
+        QCOMPARE(files->add({old, "raw", 0, OptionList::ide}), QString());
+        shot(&w, "scsi-wizard");
+        QTimer::singleShot(0, [] {              // a disk still needs it
+            if (auto *m = qobject_cast<QMessageBox *>(QApplication::activeModalWidget()))
+                m->accept();
+        });
+        with<QPushButton>(box, "Remove controller")->click();
+        QCOMPARE(w.vm.options.size(), size + 1);
+        w.accept();
+        QCOMPARE(w.result(), int(QDialog::Accepted));
+        QVERIFY(QFile::exists(w.vm.path("card.bin")));
+        QCOMPARE(w.vm.options[size].value, "aha154x,id=scsi0,irq=9,romfile=card.bin");
+        QVERIFY(w.vm.missing().isEmpty());
+
+        Editor e(w.vm);
+        e.show();
+        e.showPage(3);
+        box = e.findChild<ControllerBox *>();
+        QVERIFY(box->isVisible());
+        QCOMPARE(box->current(), OptionList::ide);          // where the last disk is
+        addCard(box, "lsi53c895a");
+        QCOMPARE(box->current(), "scsi1.0");
+        with<QPushButton>(&e, "Add CD drive")->click();
+        QCOMPARE(e.vm.options.last().value, "scsi-cd,bus=scsi1.0,drive=cd0,scsi-id=6");
+        shot(&e, "scsi-editor");
+        addCard(box, "megasas");
+        const auto n = e.vm.options.size();
+        with<QPushButton>(box, "Remove controller")->click();
+        QCOMPARE(e.vm.options.size(), n - 1);
+        QCOMPARE(e.vm.options.scsiCards().size(), 2);
+        Editor look(e.vm, nullptr, Editor::View);
+        look.show();
+        look.showPage(3);
+        QVERIFY(!look.findChild<ControllerBox *>()->isVisible());
+
+        Vm v = e.vm;                            // lemu takes it all
+        v.display = "none";
+        QVERIFY(v.save());
+        Runner run(v.dir);
+        Launch launch;
+        QString error;
+        QVERIFY2(Engine::prepare(v, lemu, &launch, &error), qPrintable(error));
+        launch.args << Lemu::probe(lemu)->launchArgs;
+        QVERIFY2(run.start(launch, &error), qPrintable(error));
+        QTest::qWait(1000);
+        QFile log(run.logFile());
+        const QByteArray said = log.open(QIODevice::ReadOnly) ? log.readAll() : QByteArray();
+        QVERIFY2(run.state() != Runner::Stopped, qPrintable(said + launch.args.join(' ')));
+        QTRY_COMPARE_WITH_TIMEOUT(run.state(), Runner::Running, 10000);
+        run.powerOff();
+        QTRY_COMPARE_WITH_TIMEOUT(run.state(), Runner::Stopped, 5000);
+
+        // only what the machine has slots for, and not where there is no IDE
+        OptionList isa{{"M", "isapc", true}};
+        const auto cards = AddControllerDialog::choices(*Lemu::probe(lemu), isa);
+        QCOMPARE(cards.size(), 1);
+        ControllerBox sun(&isa);
+        sun.setVm({}, "sparc", true);
+        QVERIFY(sun.isHidden() && sun.current().isEmpty());
     }
     // A lemu can lack some connections, as the one for Windows has no bridge.
     void networkChoices() {

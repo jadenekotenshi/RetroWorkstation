@@ -4,6 +4,7 @@
 #include "lemu.h"
 #include "runner.h"
 #include "localsocket.h"
+#include <QElapsedTimer>
 #include <QDir>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -378,6 +379,61 @@ private slots:
     }
     // Where lemu puts each drive is where RetroWorkstation says it is, before
     // and after moving them.
+    // Each card says rightly whether lemu's PC can start from it. The disk has
+    // one sector that writes a letter to a debug port.
+    void startsFromScsi() {
+        const QString program = emus.find("i386");
+        if (program.isEmpty())
+            QSKIP("no lemu for i386");
+        const auto l = Lemu::probe(program);
+        QVERIFY(l);
+        QTemporaryDir tmp;
+        QByteArray sector = QByteArray::fromHex("b04be6e9f4ebfd").leftJustified(510, '\0') + QByteArray::fromHex("55aa");
+        QFile f(tmp.path() + "/boot.raw");
+        QVERIFY(f.open(QIODevice::WriteOnly) && f.write(sector) == 512 && f.resize(20 << 20));
+        f.close();
+        const QString rom = qEnvironmentVariable("RW_TEST_AHA_ROM");
+        struct Try { QString name; bool starts; QProcess *p; };
+        QList<Try> tries;
+        for (const QString &machine : {QString("pc"), QString("q35"), QString("isapc")})
+            for (const ScsiCard &c : ScsiCard::known()) {
+                const auto has = std::find_if(l->devices.begin(), l->devices.end(), [&](const Device &d) { return d.name == c.type; });
+                const bool aha = c.type == "aha154x";
+                if (has == l->devices.end() || (aha ? rom.isEmpty() : machine != "pc"))
+                    continue;
+                OptionList o{{"M", machine, true}, {"m", "64", true}, {"snapshot", {}, false}};
+                const QString bus = o.addScsiCard(c.type, aha ? rom : QString());
+                QVERIFY(o.addDisk("boot.raw", "raw", "i386", bus) >= 0);
+                const QString name = c.type + '-' + machine;
+                auto *p = new QProcess(this);
+                p->setProcessChannelMode(QProcess::MergedChannels);
+                p->setWorkingDirectory(tmp.path());
+                p->start(program, o.arguments() + l->launchArgs + QStringList{"-display", "none", "-serial", "none", "-audio", "none",
+                         "-nic", "none", "-debugcon", "file:" + name, "-global", "isa-debugcon.iobase=0xe9"});
+                tries << Try{name, aha || !c.about.contains("cannot start"), p};
+            }
+        const auto started = [&](const Try &t) {
+            QFile out(tmp.path() + '/' + t.name);
+            return out.open(QIODevice::ReadOnly) && out.readAll().contains('K');
+        };
+        QElapsedTimer time;
+        time.start();
+        const auto all = [&] {
+            return std::all_of(tries.begin(), tries.end(), [&](const Try &t) { return !t.starts || started(t); });
+        };
+        while (time.elapsed() < 30000 && !all())
+            QTest::qWait(300);
+        QTest::qWait(2000);                     // those that should not
+        QStringList wrong;
+        for (const Try &t : tries) {
+            if (started(t) != t.starts || t.p->state() != QProcess::Running)
+                wrong << t.name + ' ' + QString::fromUtf8(t.p->readAll());
+            t.p->kill();
+            t.p->waitForFinished();
+        }
+        qInfo("%d cards", int(tries.size()));
+        QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join('\n')));
+    }
     void positions() {
         QTemporaryDir tmp;
         struct Case { QString arch; OptionList options; QString bios; };

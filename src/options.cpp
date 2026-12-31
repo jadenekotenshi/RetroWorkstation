@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "options.h"
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QFile>
 #include <QFileInfo>
@@ -219,6 +220,94 @@ static QString placeName(DriveInfo::Bus bus, int channel, int unit)
     return bus == DriveInfo::Scsi ? QString("SCSI %1").arg(unit) : QString("IDE %1:%2").arg(channel).arg(unit);
 }
 
+const QList<ScsiCard> &ScsiCard::known()
+{
+    // Which can start a guest was tried with a test disk on lemu's own BIOS.
+    static const auto t = [](const char *s) { return QCoreApplication::translate("ScsiCard", s); };
+    static const QString starts = ' ' + t("The PC can start from its disks.");
+    static const QString later = ' ' + t("The PC's BIOS cannot start from its disks: start from IDE or a floppy.");
+    static const QList<ScsiCard> l{
+        {-1, "aha154x", {}, t("Adaptec AHA-1540B (ISA)"),
+         t("For systems up to the mid-1990s: NeXTSTEP, SVR4, OS/2, early Linux and BSD. The PC can start from its disks "
+           "only with the card's own BIOS, which reaches the first 1 GB. It is set to IRQ 9, which no PCI card uses.")},
+        {-1, "lsi53c810", {}, t("Symbios 53C810 (PCI)"), t("For systems of the mid-1990s, such as Windows NT 4, Linux and BSD.") + later},
+        {-1, "lsi53c875", {}, t("Symbios 53C875 (PCI, Ultra Wide)"), t("For systems of the late 1990s.") + later},
+        {-1, "lsi53c895a", {}, t("LSI 53C895A (PCI, Ultra2)"), t("For systems from about 1999: Linux, BSD, Solaris.") + starts},
+        {-1, "am53c974", {}, t("AMD Am53C974 PCscsi (PCI)"), t("For systems of the mid-1990s with an AMD PCscsi driver.") + starts},
+        {-1, "dc390", {}, t("Tekram DC-390 (PCI)"), t("An Am53C974 with Tekram's settings memory, for Tekram's own drivers.") + starts},
+        {-1, "lsi53c1030", {}, t("LSI 53C1030 (PCI, Ultra320)"), t("For systems from about 2002.") + starts},
+        {-1, "mptsas1068", {}, t("LSI SAS 1068 (PCI)"), t("For systems from about 2005.") + starts},
+        {-1, "megasas", {}, t("LSI MegaRAID SAS 1078 (PCI)"), t("For systems from about 2007.") + starts},
+        {-1, "pvscsi", {}, t("VMware PVSCSI (PCI)"), t("For newer systems with VMware drivers.") + starts},
+        {-1, "virtio-scsi-pci", {}, t("virtio SCSI (PCI)"), t("Fastest, for newer systems with virtio drivers.") + starts}};
+    return l;
+}
+
+ScsiCard ScsiCard::find(const QString &type)
+{
+    const QString name = type == "lsi" ? "lsi53c895a" : type == "virtio-scsi" ? "virtio-scsi-pci" : type;
+    for (const ScsiCard &c : known())
+        if (c.type == name)
+            return c;
+    return {};
+}
+
+QList<ScsiCard> OptionList::scsiCards() const
+{
+    QList<ScsiCard> out;
+    bool unnamed = false;
+    for (int i = 0; i < size(); ++i) {
+        const Props p(at(i).value);
+        ScsiCard c = at(i).name == "device" ? ScsiCard::find(p.type()) : ScsiCard();
+        if (c.type.isEmpty())
+            continue;
+        const QString id = p.get("id");
+        if (id.isEmpty() && unnamed)            // nothing tells its bus from the first one's
+            continue;
+        unnamed |= id.isEmpty();
+        c.option = i;
+        c.bus = (id.isEmpty() ? "scsi" : id) + ".0";
+        out << c;
+    }
+    return out;
+}
+
+QString OptionList::addScsiCard(const QString &type, const QString &rom)
+{
+    const QString id = newId("scsi");
+    Props p(type);
+    p.set("id", id);
+    if (type == "aha154x")                      // PCI cards share 10 and 11, where its interrupts get lost
+        p.set("irq", "9");
+    if (!rom.isEmpty())
+        p.set("romfile", rom);
+    append({"device", p.toString(), true});
+    return id + ".0";
+}
+
+bool OptionList::usesBus(const ScsiCard &card, const QString &arch) const
+{
+    for (const Option &o : *this)
+        if (const Props p(o.value); o.name == "device" && (p.has("scsi-id") || p.type().startsWith("scsi-"))
+                                        && scsiGroup(p.get("bus"), arch) == card.group())
+            return true;
+    return false;
+}
+
+bool OptionList::hasIde(const QString &arch) const
+{
+    return defaultBus(arch, Props(value("M")).type(), false) == DriveInfo::Ide;
+}
+
+// lemu gives a device without bus= the first one there is.
+QString OptionList::scsiGroup(const QString &bus, const QString &arch) const
+{
+    if (bus.isEmpty() && (arch == "i386" || arch == "x86_64"))
+        if (const QList<ScsiCard> l = scsiCards(); !l.isEmpty())
+            return l.first().group();
+    return bus == "scsi.0" ? QString() : bus;
+}
+
 QString OptionList::controller(const QString &group) const
 {
     if (!group.isEmpty())
@@ -310,7 +399,7 @@ QList<DriveInfo> OptionList::drives(const QString &arch) const
         if (d.bus != DriveInfo::Other && d.device >= 0) {
             const QString on = dev.get("bus");
             if (d.scsi) {
-                d.group = on == "scsi.0" ? QString() : on;
+                d.group = scsiGroup(on, arch);
                 d.fixed = dev.has("scsi-id");
                 d.unit = dev.get("scsi-id", "-1").toInt();
             } else {
@@ -601,14 +690,15 @@ QString OptionList::newId(const QString &stem) const
     return stem + QString::number(n);
 }
 
-int OptionList::freeScsiId(bool fromTop, const QString &arch) const
+int OptionList::freeScsiId(bool fromTop, const QString &arch, const QString &on) const
 {
     QSet<int> used{isSgi(arch, Props(value("M")).type()) ? 0 : 7};    // the controller's own
     for (const Option &o : *this)
-        if (const Props p(o.value); o.name == "device" && p.has("scsi-id"))
+        if (const Props p(o.value); o.name == "device" && p.has("scsi-id")
+                                        && (on.isEmpty() || scsiGroup(p.get("bus"), arch) == scsiGroup(on, arch)))
             used << p.get("scsi-id").toInt();
     for (const DriveInfo &d : drives(arch))
-        if (d.scsi)
+        if (d.scsi && (on.isEmpty() || d.group == scsiGroup(on, arch)))
             used << d.unit;
     for (int n = 0; n < 7; ++n) {
         const int id = fromTop ? 6 - n : n;
@@ -628,18 +718,31 @@ static int legacyIndex(const DriveInfo &d, const Props &p, int perChannel)
     return d.scsi ? d.unit : d.channel * perChannel + d.unit;
 }
 
-int OptionList::addDisk(const QString &file, const QString &format, const QString &arch)
+int OptionList::addDisk(const QString &file, const QString &format, const QString &arch, const QString &on)
 {
     const QList<DriveInfo> all = drives(arch);
     const DriveInfo *model = nullptr;
     for (const DriveInfo &d : all)
-        if (d.role == FileRef::Disk && at(d.drive).name == "drive")
+        if (d.role == FileRef::Disk && at(d.drive).name == "drive"
+            && (on.isEmpty() || (on == ide ? d.bus == DriveInfo::Ide && d.group.isEmpty()
+                                           : d.scsi && d.device >= 0 && d.group == scsiGroup(on, arch))))
             model = &d;
     Props drive;
     drive.set("file", file);
     if (!format.isEmpty())
         drive.set("format", format);
 
+    if (!model && !on.isEmpty() && on != ide) { // the first on this card
+        const int n = freeScsiId(false, arch, on);
+        if (n < 0)
+            return -1;
+        const QString id = newId("hd");
+        drive.set("if", "none");
+        drive.set("id", id);
+        append({"drive", drive.toString(), true});
+        append({"device", QString("scsi-hd,bus=%1,drive=%2,scsi-id=%3").arg(on, id).arg(n), true});
+        return size() - 2;
+    }
     if (!model) {                               // the machine's usual disk interface
         QSet<int> used;
         for (const DriveInfo &d : all)
@@ -652,6 +755,8 @@ int OptionList::addDisk(const QString &file, const QString &format, const QStrin
         int index = 0;
         while (used.contains(index))
             ++index;
+        if (hasIde(arch) && index >= ideShape({}).first * ideShape({}).second)
+            return -1;
         drive.set("media", "disk");
         drive.set("index", QString::number(index));
         append({"drive", drive.toString(), true});
@@ -667,7 +772,7 @@ int OptionList::addDisk(const QString &file, const QString &format, const QStrin
         const QString id = newId("hd");
         dev.set("drive", id);
         if (dev.has("scsi-id") || dev.type().startsWith("scsi-")) {
-            const int n = freeScsiId(false, arch);
+            const int n = freeScsiId(false, arch, on);
             if (n < 0)
                 return -1;
             dev.set("scsi-id", QString::number(n));
@@ -722,20 +827,37 @@ int OptionList::addDisk(const QString &file, const QString &format, const QStrin
     return size() - 1;
 }
 
-bool OptionList::nextDiskIsScsi(const QString &arch) const
+bool OptionList::nextDiskIsScsi(const QString &arch, const QString &on) const
 {
     OptionList with = *this;
-    const int n = with.addDisk("new", {}, arch);
+    const int n = with.addDisk("new", {}, arch, on);
     for (const DriveInfo &d : with.drives(arch))
         if (n >= 0 && d.drive == n)
             return d.scsi;
     return false;
 }
 
-int OptionList::addCdrom(const QString &file, const OptionList &recipe, const QString &arch)
+int OptionList::addCdrom(const QString &file, const OptionList &recipe, const QString &arch, const QString &on)
 {
     const int at0 = size();
-    if (!recipe.isEmpty()) {                    // the CD drive its lemu recipe uses
+    if (!on.isEmpty() && on != ide) {
+        const int n = freeScsiId(true, arch, on);
+        if (n < 0)
+            return -1;
+        const QString id = newId("cd");
+        Props p;
+        if (!file.isEmpty()) {
+            p.set("file", file);
+            p.set("format", "raw");
+        }
+        for (const auto &[k, v] : {std::pair{"media", QString("cdrom")}, {"readonly", "on"}, {"if", "none"}, {"id", id}})
+            p.set(k, v);
+        append({"drive", p.toString(), true});
+        append({"device", QString("scsi-cd,bus=%1,drive=%2,scsi-id=%3").arg(on, id).arg(n), true});
+        return at0;
+    }
+    const QList<DriveInfo> inRecipe = recipe.drives(arch);
+    if (!recipe.isEmpty() && (on.isEmpty() || (!inRecipe.isEmpty() && inRecipe.first().bus == DriveInfo::Ide))) {                    // the CD drive its lemu recipe uses
         QString id;
         for (Option o : recipe) {
             Props p(o.value);
@@ -777,7 +899,7 @@ int OptionList::addCdrom(const QString &file, const OptionList &recipe, const QS
     drive.set("media", "cdrom");
     drive.set("readonly", "on");
     for (const DriveInfo &d : drives(arch)) {
-        if (d.role != FileRef::Disk || at(d.drive).name != "drive")
+        if (on == ide || d.role != FileRef::Disk || at(d.drive).name != "drive")
             continue;
         const Props like(at(d.drive).value);
         const Props dev(d.device < 0 ? QString() : at(d.device).value);

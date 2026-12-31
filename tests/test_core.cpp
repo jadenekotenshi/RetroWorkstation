@@ -198,6 +198,55 @@ private slots:
         QVERIFY(!next("m68k", {{"M", "lisa2", true}}));
         QVERIFY(next("sparc64", {{"M", "ultra2", true}}));
     }
+    void scsiCards() {
+        const auto places = [](const OptionList &o) {
+            QStringList l;
+            for (const DriveInfo &d : o.drives("i386"))
+                l << d.group + '/' + d.place;
+            return l.join(", ");
+        };
+        OptionList o{{"M", "pc", true}, {"drive", "file=a,if=ide,index=0", true}, {"drive", "media=cdrom,index=2", true}};
+        QVERIFY(o.hasIde("i386") && o.scsiCards().isEmpty());
+        const QString bus = o.addScsiCard("lsi53c810");
+        QCOMPARE(bus, "scsi0.0");
+        QVERIFY(!o.nextDiskIsScsi("i386") && !o.nextDiskIsScsi("i386", OptionList::ide) && o.nextDiskIsScsi("i386", bus));
+        QVERIFY(!o.usesBus(o.scsiCards()[0], "i386"));
+        o.addDisk("b", "raw", "i386", bus);
+        QCOMPARE(o.last().value, "scsi-hd,bus=scsi0.0,drive=hd0,scsi-id=0");
+        QVERIFY(o.usesBus(o.scsiCards()[0], "i386"));
+        o.addDisk("c", "raw", "i386", bus);
+        o.addCdrom({}, {}, "i386", bus);
+        // back to IDE, though the last disk is SCSI
+        o.addDisk("d", "raw", "i386", OptionList::ide);
+        o.addCdrom({}, {}, "i386", OptionList::ide);
+        QCOMPARE(places(o), "/IDE 0:0, /IDE 1:0, scsi0.0/SCSI 0, scsi0.0/SCSI 1, scsi0.0/SCSI 6, /IDE 0:1, /IDE 1:1");
+        QCOMPARE(o.addDisk("e", "raw", "i386", OptionList::ide), -1);
+        QCOMPARE(o.addCdrom({}, {}, "i386", OptionList::ide), -1);
+        // a second card has its own IDs
+        const QString two = o.addScsiCard("aha154x", "bios.bin");
+        QCOMPARE(o.last().value, "aha154x,id=scsi1,irq=9,romfile=bios.bin");
+        for (int i = 0; i < 7; ++i)
+            QVERIFY(o.addDisk("f", "raw", "i386", two) >= 0);
+        QCOMPARE(o.addDisk("f", "raw", "i386", two), -1);
+        QCOMPARE(o.addCdrom({}, {}, "i386", two), -1);
+        QVERIFY(o.addDisk("g", "raw", "i386", bus) >= 0);
+        // no disk yet on IDE: four places, no more
+        OptionList none{{"M", "pc", true}};
+        for (int i = 0; i < 4; ++i)
+            QVERIFY(none.addDisk("a", "raw", "i386", OptionList::ide) >= 0);
+        QCOMPARE(none.addDisk("a", "raw", "i386"), -1);
+        // cards without an id, and drives that name no bus
+        OptionList plain{{"M", "pc", true}, {"device", "lsi", true}, {"drive", "file=a,if=none,id=a", true},
+                         {"device", "scsi-hd,drive=a", true}};
+        QCOMPARE(plain.scsiCards().size(), 1);
+        QCOMPARE(plain.scsiCards()[0].type, "lsi53c895a");
+        plain.addDisk("b", "raw", "i386", plain.scsiCards()[0].bus);
+        QCOMPARE(places(plain), "/SCSI 0, /SCSI 1");
+        OptionList named{{"M", "pc", true}, {"device", "aha154x,id=s", true}, {"drive", "file=a,if=none,id=a", true},
+                         {"device", "scsi-hd,drive=a", true}};
+        QCOMPARE(places(named), "s.0/SCSI 0");
+        QVERIFY(!OptionList({{"M", "sequent-els", true}}).hasIde("i386") && !OptionList({{"M", "microvm", true}}).hasIde("i386"));
+    }
     void addDiskCopiesTheAttachment() {
         OptionList o = of("jensen/osf32c");                 // -device scsi-hd on a named bus
         const int n = o.addDisk("new.qcow2", "qcow2");

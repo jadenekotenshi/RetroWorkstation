@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "wizard.h"
+#include "controllers.h"
 #include "engine.h"
 #include "network.h"
 #include "ui.h"
@@ -392,6 +393,11 @@ FilesPage::FilesPage(NewVmWizard *w) : QWizardPage(w), w(w)
     m_extras = new QListWidget;
     m_extras->setMaximumHeight(90);
     v->addWidget(m_extras);
+    controllers = new ControllerBox(&w->vm.options);
+    controllers->alsoUsed = [this](const QString &bus) {
+        return std::any_of(extras.begin(), extras.end(), [&](const Extra &x) { return x.on == bus; });
+    };
+    v->addWidget(controllers);
     auto *fresh = new QPushButton(tr("Add new disk..."));
     auto *old = new QPushButton(tr("Add existing disk..."));
     auto *del = new QPushButton(tr("Remove added disk"));
@@ -405,14 +411,14 @@ FilesPage::FilesPage(NewVmWizard *w) : QWizardPage(w), w(w)
         int n = 1;
         while (taken(kind.arg(n)))
             ++n;
-        NewDiskDialog d(kind.arg(n), withExtras().nextDiskIsScsi(this->w->vm.arch), this);
+        NewDiskDialog d(kind.arg(n), withExtras().nextDiskIsScsi(this->w->vm.arch, controllers->current()), this);
         if (d.exec() == QDialog::Accepted)
-            tell(add({d.fileName(), d.format(), d.gigabytes()}));
+            tell(add({d.fileName(), d.format(), d.gigabytes(), controllers->current()}));
     });
     connect(old, &QPushButton::clicked, this, [this, tell] {
         const QString p = pickFile(this, FileRef::Disk);
         if (!p.isEmpty())
-            tell(add({QFileInfo(p).absoluteFilePath(), detectFormat(p)}));
+            tell(add({QFileInfo(p).absoluteFilePath(), detectFormat(p), 0, controllers->current()}));
     });
     connect(del, &QPushButton::clicked, this, [this] {
         if (const int n = m_extras->currentRow(); n >= 0)
@@ -443,7 +449,7 @@ bool FilesPage::taken(const QString &name) const
 bool FilesPage::attach(OptionList *o, const QList<Extra> &disks) const
 {
     for (const Extra &x : disks)
-        if (o->addDisk(x.file, x.format, w->vm.arch) < 0)
+        if (o->addDisk(x.file, x.format, w->vm.arch, x.on) < 0)
             return false;
     return true;
 }
@@ -475,9 +481,15 @@ QString FilesPage::add(const Extra &d)
 void FilesPage::showExtras()
 {
     m_extras->clear();
-    for (const Extra &x : std::as_const(extras))
-        m_extras->addItem(x.gb > 0 ? tr("New: %1, %2 GB, %3").arg(x.file).arg(x.gb).arg(x.format)
-                                   : tr("Existing: %1").arg(QDir::toNativeSeparators(x.file)));
+    const QList<ScsiCard> cards = w->vm.options.scsiCards();
+    for (const Extra &x : std::as_const(extras)) {
+        QString text = x.gb > 0 ? tr("New: %1, %2 GB, %3").arg(x.file).arg(x.gb).arg(x.format)
+                                : tr("Existing: %1").arg(QDir::toNativeSeparators(x.file));
+        for (const ScsiCard &c : cards)
+            if (c.bus == x.on)
+                text += tr(", on %1").arg(c.name);
+        m_extras->addItem(text);
+    }
     m_extras->setCurrentRow(m_extras->count() - 1);
     emit completeChanged();
 }
@@ -487,8 +499,17 @@ double FilesPage::Row::gigabytes() const
     return size ? size->gigabytes(path->text()) : gigabytesIn(path->text());
 }
 
+// Back: controllers added here go, as the disks do.
+void FilesPage::cleanupPage()
+{
+    while (w->vm.options.size() > base)
+        w->vm.options.removeLast();
+    QWizardPage::cleanupPage();
+}
+
 void FilesPage::initializePage()
 {
+    base = controllers->keep = int(w->vm.options.size());
     qDeleteAll(m_box->findChildren<QWidget *>(Qt::FindDirectChildrenOnly));
     delete m_box->layout();
     rows.clear();
@@ -497,6 +518,8 @@ void FilesPage::initializePage()
     m_found->clear();
     auto *g = new QGridLayout(m_box);
     const auto l = w->vm.engine.isEmpty() ? w->lemu() : QSharedPointer<Lemu>();
+    controllers->setVm(l, w->vm.arch, w->vm.engine.isEmpty());
+    controllers->fill();
     QStringList seen;
     QSet<int> scsi;
     for (const DriveInfo &d : w->vm.options.drives(w->vm.arch))
@@ -656,6 +679,16 @@ void NewVmWizard::accept()
             v.options.setFile(r.ref, QFileInfo(given).absoluteFilePath());
         else if (a == FilesPage::Use)           // ROMs and NVRAM: small, and each VM writes its own
             copies << Copy{QFileInfo(given).absoluteFilePath(), v.path(r.ref.path)};
+    }
+    for (int i = files->base; i < v.options.size(); ++i) {      // the BIOS of an added controller
+        Props p(v.options[i].value);
+        const QFileInfo rom(p.get("romfile"));
+        if (!p.has("romfile") || !rom.isAbsolute())
+            continue;
+        if (std::none_of(copies.begin(), copies.end(), [&](const Copy &c) { return c.to == v.path(rom.fileName()); }))
+            copies << Copy{rom.filePath(), v.path(rom.fileName())};
+        p.set("romfile", rom.fileName());
+        v.options[i].value = p.toString();
     }
     if (const QString cd = basics->installCd(); !cd.isEmpty()) {
         const DriveInfo *drive = nullptr;

@@ -6,6 +6,7 @@
 #include "ui.h"
 #include "vm.h"
 #include <QDialog>
+class ControllerBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -76,6 +77,7 @@ private:
     // storage
     QTreeWidget *m_drives;
     QComboBox *m_position;
+    ControllerBox *m_controllers;
     void fillPositions();
     // network
     NetworkBox *m_network;

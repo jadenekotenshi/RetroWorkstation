@@ -66,6 +66,7 @@ private:
     NewVmWizard *w;
 };
 
+class ControllerBox;
 class ScsiSize;
 
 class FilesPage : public QWizardPage {
@@ -81,11 +82,13 @@ public:
     };
     explicit FilesPage(NewVmWizard *w);
     void initializePage() override;
+    void cleanupPage() override;
     void lookIn(const QString &folder);
     // Disks the system's settings do not have. Made or attached at the end.
     struct Extra {
         QString file, format;
         double gb = 0;                      // 0: a file that is there already
+        QString on = {};                    // its controller, as OptionList::addDisk wants it
     };
     QString add(const Extra &d);            // empty, or why not
     bool attach(OptionList *o, const QList<Extra> &disks) const;
@@ -93,6 +96,8 @@ public:
     bool taken(const QString &name) const;  // by another of its files
     QList<Row> rows;
     QCheckBox *copyDisks;
+    ControllerBox *controllers;
+    int base = 0;                           // options from here on are controllers added here
 private:
     NewVmWizard *w;
     QWidget *m_box;

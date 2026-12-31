@@ -72,6 +72,16 @@ struct NetInfo {
     bool nic = false;                     // one -nic holds both halves
 };
 
+// A SCSI controller given with -device.
+struct ScsiCard {
+    int option = -1;
+    QString type, bus;                    // "scsi0.0", as bus= wants it
+    QString name, about;
+    QString group() const { return bus == "scsi.0" ? QString() : bus; }   // as in DriveInfo
+    static const QList<ScsiCard> &known();                  // those for PCs
+    static ScsiCard find(const QString &type);
+};
+
 class OptionList : public QList<Option> {
 public:
     using QList<Option>::QList;
@@ -97,9 +107,15 @@ public:
 
     // New drives copy the way an existing one is attached, which is how a
     // machine's controller, drive model and block size stay right.
-    int addDisk(const QString &file, const QString &format, const QString &arch = {});
-    bool nextDiskIsScsi(const QString &arch) const;     // the one addDisk would add
-    int addCdrom(const QString &file, const OptionList &recipe, const QString &arch = {});
+    // `on` chooses the controller: `ide`, or the bus of a ScsiCard.
+    static inline const QString ide = "ide";
+    int addDisk(const QString &file, const QString &format, const QString &arch = {}, const QString &on = {});
+    bool nextDiskIsScsi(const QString &arch, const QString &on = {}) const;     // the one addDisk would add
+    int addCdrom(const QString &file, const OptionList &recipe, const QString &arch = {}, const QString &on = {});
+    QList<ScsiCard> scsiCards() const;
+    QString addScsiCard(const QString &type, const QString &rom = {});          // its bus
+    bool usesBus(const ScsiCard &card, const QString &arch) const;              // by any device
+    bool hasIde(const QString &arch) const;                                     // of the machine's own
     int addFloppy(const QString &file, const QString &format);
     void removeDrive(const DriveInfo &d);
     // Empty for drives without an IDE position or SCSI ID.
@@ -110,7 +126,8 @@ public:
 
 private:
     QString newId(const QString &stem) const;
-    int freeScsiId(bool fromTop, const QString &arch) const;
+    int freeScsiId(bool fromTop, const QString &arch, const QString &on = {}) const;   // without `on`, free everywhere
+    QString scsiGroup(const QString &bus, const QString &arch) const;
     QPair<int, int> ideShape(const QString &group) const;   // channels, drives on each
     QString controller(const QString &group) const;         // its -device type
     void writePosition(int drive, int device, DriveInfo::Bus bus, int channel, int unit);
