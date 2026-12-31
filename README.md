@@ -119,7 +119,8 @@ programs are. Applications and PATH are searched as well.
 A PC can have SCSI besides its IDE channels. "Add SCSI controller", beside the disks in New and
 under Edit > Storage, lists the cards your lemu has, such as the Adaptec AHA-1540B and Symbios
 53C810, and says which ones the PC can start from. "New drives go on" then chooses between IDE and
-the card for each drive you add. The guest needs a driver for the card.
+the card for each drive you add. "Selected drive is on" under Edit > Storage moves a drive to another
+card, or between a card and IDE. The guest needs a driver for the card.
 
 To choose where a disk or CD drive is, select it under Edit > Storage and pick its SCSI ID or IDE
 position. Positions in use say by what, and choosing one swaps the two drives. Drives the machine

@@ -487,7 +487,7 @@ void FilesPage::showExtras()
                                 : tr("Existing: %1").arg(QDir::toNativeSeparators(x.file));
         for (const ScsiCard &c : cards)
             if (c.bus == x.on)
-                text += tr(", on %1").arg(c.name);
+                text += tr(", on %1").arg(ControllerBox::label(c, cards));
         m_extras->addItem(text);
     }
     m_extras->setCurrentRow(m_extras->count() - 1);

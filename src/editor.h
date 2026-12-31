@@ -76,7 +76,8 @@ private:
     QLabel *m_machineNote;
     // storage
     QTreeWidget *m_drives;
-    QComboBox *m_position;
+    QComboBox *m_position, *m_on;               // m_on: the selected drive's controller
+    QLabel *m_onLabel, *m_whereLabel;
     ControllerBox *m_controllers;
     void fillPositions();
     // network

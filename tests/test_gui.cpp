@@ -438,7 +438,20 @@ private slots:
         QCOMPARE(box->current(), "scsi1.0");
         with<QPushButton>(&e, "Add CD drive")->click();
         QCOMPARE(e.vm.options.last().value, "scsi-cd,bus=scsi1.0,drive=cd0,scsi-id=6");
+        auto *on = e.findChild<QComboBox *>("on");
+        QVERIFY(on->isVisible() && on->isEnabled());
+        QCOMPARE(on->currentData().toString(), "scsi1.0");
+        QCOMPARE(on->count(), 3);
         shot(&e, "scsi-editor");
+        for (const QString &to : {QString("scsi0.0"), OptionList::ide, QString("scsi1.0")}) {
+            const int row = on->findData(to);
+            on->setCurrentIndex(row);
+            emit on->activated(row);
+            QCOMPARE(on->currentData().toString(), to);     // the same drive is still selected
+            const auto drives = e.vm.options.drives("i386");
+            const auto cd = std::find_if(drives.begin(), drives.end(), [](const DriveInfo &d) { return d.role == FileRef::Cdrom; });
+            QCOMPARE(cd->bus == DriveInfo::Ide ? OptionList::ide : cd->group, to);
+        }
         addCard(box, "megasas");
         const auto n = e.vm.options.size();
         with<QPushButton>(box, "Remove controller")->click();
@@ -448,6 +461,7 @@ private slots:
         look.show();
         look.showPage(3);
         QVERIFY(!look.findChild<ControllerBox *>()->isVisible());
+        QVERIFY(look.findChild<QComboBox *>("on")->isVisible() && !look.findChild<QComboBox *>("on")->isEnabled());
 
         Vm v = e.vm;                            // lemu takes it all
         v.display = "none";

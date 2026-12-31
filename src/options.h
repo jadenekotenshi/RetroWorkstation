@@ -122,6 +122,9 @@ public:
     QList<Position> positions(const DriveInfo &d, const QString &arch, const QString &engine = {}) const;
     // A drive already there takes the place of d. All others stay where they are.
     void setPosition(const DriveInfo &d, const Position &to, const QString &arch);
+    // Moves d to another controller, given as in addDisk: to the same SCSI ID if
+    // that is free there. Its new DriveInfo::drive, or -1 if there is no place.
+    int setController(const DriveInfo &d, const QString &on, const QString &arch);
     void setDriveFile(const DriveInfo &d, const QString &file, const QString &format);
 
 private:

@@ -515,6 +515,14 @@ private slots:
             QVERIFY(l);
             QList<OptionList> forms{c.options};
             const QList<DriveInfo> drives = c.options.drives(c.arch);
+            for (const DriveInfo &x : drives)   // and each drive on every controller
+                for (const ScsiCard &card : c.options.scsiCards())
+                    for (const QString &on : {card.bus, OptionList::ide}) {
+                        OptionList o = c.options;
+                        QVERIFY(o.setController(x, on, c.arch) >= 0);
+                        if (o != c.options && !forms.contains(o))
+                            forms << o;
+                    }
             for (const DriveInfo &x : drives)
                 for (const Position &p : c.options.positions(x, c.arch)) {
                     // every swap, and the first and last of the free ones

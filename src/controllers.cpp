@@ -115,6 +115,11 @@ void ControllerBox::setVm(const QSharedPointer<Lemu> &l, const QString &arch, bo
 
 QString ControllerBox::current() const { return isHidden() ? QString() : m_list->currentData().toString(); }
 
+QString ControllerBox::label(const ScsiCard &c, const QList<ScsiCard> &all)
+{
+    return all.size() > 1 ? tr("%1 (%2)").arg(c.name, c.bus.section('.', 0, 0)) : c.name;
+}
+
 void ControllerBox::fill(const QString &select)
 {
     const bool first = !m_list->count();
@@ -123,7 +128,7 @@ void ControllerBox::fill(const QString &select)
     m_list->addItem(tr("IDE"), OptionList::ide);
     const QList<ScsiCard> cards = m_o->scsiCards();
     for (const ScsiCard &c : cards)
-        m_list->addItem(cards.size() > 1 ? tr("%1 (%2)").arg(c.name, c.bus.section('.', 0, 0)) : c.name, c.bus);
+        m_list->addItem(label(c, cards), c.bus);
     // as the last disk, which is what lemu's recipes and existing VMs go by
     const DriveInfo *last = nullptr;
     const QList<DriveInfo> all = m_o->drives(m_arch);

@@ -429,13 +429,21 @@ QWidget *Editor::storagePage()
     m_position->setObjectName("position");
     m_position->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     auto *where = new QHBoxLayout;
-    auto *whereLabel = new QLabel(tr("&Position of the selected drive:"));
-    whereLabel->setBuddy(m_position);
-    where->addWidget(whereLabel);
+    m_on = new QComboBox;
+    m_on->setObjectName("on");
+    m_on->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    m_onLabel = new QLabel(tr("Selected drive is on:"));
+    m_onLabel->setBuddy(m_on);
+    where->addWidget(m_onLabel);
+    where->addWidget(m_on);
+    m_whereLabel = new QLabel;
+    m_whereLabel->setBuddy(m_position);
+    where->addWidget(m_whereLabel);
     where->addWidget(m_position);
     where->addStretch();
     v->addLayout(where);
     m_controllers = new ControllerBox(&vm.options);
+    connect(m_controllers, &ControllerBox::changed, this, &Editor::fillStorage);
     m_controllers->nameRom = [this](const QString &p) {
         return QDir(vm.dir) == QFileInfo(p).dir() ? QFileInfo(p).fileName() : QFileInfo(p).absoluteFilePath();
     };
@@ -444,6 +452,7 @@ QWidget *Editor::storagePage()
     v->addLayout(buttons({file, empty, del}));
     auto *hint = new QLabel(tr("A new disk is attached the same way as the last one on its controller. "
                                "Removing a drive here never deletes its file. Choosing a position that is in use swaps the two drives. "
+                               "On another controller a drive keeps its SCSI ID if that is free there. "
                                "An installed system may only start with its disk at the position it was installed on."));
     hint->setWordWrap(true);
     hint->setObjectName("edits");
@@ -516,6 +525,12 @@ QWidget *Editor::storagePage()
         fillPositions();
     };
     connect(m_drives, &QTreeWidget::currentItemChanged, this, update);
+    connect(m_on, &QComboBox::activated, this, [this, added](int n) {
+        const DriveInfo d = currentDrive();
+        const QString on = m_on->itemData(n).toString();
+        if (d.drive >= 0 && !on.isEmpty() && !m_viewOnly)
+            added(vm.options.setController(d, on, vm.arch));
+    });
     connect(m_position, &QComboBox::activated, this, [this](int n) {
         const DriveInfo d = currentDrive();
         const QList<Position> l = vm.options.positions(d, vm.arch, vm.engine);
@@ -539,7 +554,24 @@ DriveInfo Editor::currentDrive() const
 void Editor::fillPositions()
 {
     m_position->clear();
+    m_on->clear();
     const DriveInfo d = currentDrive();
+    const QList<ScsiCard> cards = vm.options.scsiCards();
+    const bool choice = !cards.isEmpty() && vm.engine.isEmpty() && vm.options.hasIde(vm.arch);
+    m_on->setVisible(choice);
+    m_onLabel->setVisible(choice);
+    if (choice && d.bus != DriveInfo::Other) {
+        m_on->addItem(tr("IDE"), OptionList::ide);
+        for (const ScsiCard &c : cards)
+            m_on->addItem(ControllerBox::label(c, cards), c.bus);
+        int is = d.bus == DriveInfo::Ide && d.group.isEmpty() ? 0 : -1;
+        for (int i = 0; i < cards.size(); ++i)
+            if (d.scsi && d.group == cards[i].group())
+                is = i + 1;
+        m_on->setCurrentIndex(is);
+    }
+    m_whereLabel->setText(choice ? tr("&Position:") : tr("&Position of the selected drive:"));
+    m_on->setEnabled(m_on->count() && !m_viewOnly);
     const QList<DriveInfo> all = vm.options.drives(vm.arch);
     int now = -1;
     const QList<Position> places = d.drive < 0 ? QList<Position>() : vm.options.positions(d, vm.arch, vm.engine);

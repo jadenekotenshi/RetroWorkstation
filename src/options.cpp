@@ -576,6 +576,73 @@ void OptionList::setPosition(const DriveInfo &d, const Position &to, const QStri
     }
 }
 
+int OptionList::setController(const DriveInfo &d, const QString &on, const QString &arch)
+{
+    const bool scsi = on != ide;
+    DriveInfo there;                            // some new drive on that controller
+    there.bus = scsi ? DriveInfo::Scsi : DriveInfo::Ide;
+    there.scsi = scsi;
+    there.group = scsi ? scsiGroup(on, arch) : QString();
+    if (d.bus == DriveInfo::Other)
+        return -1;
+    if (there.bus == d.bus && there.group == d.group)
+        return d.drive;
+    there.device = scsi ? 0 : -1;               // so that cards with 16 IDs have them all
+    const Position *to = nullptr;
+    const QList<Position> places = positions(there, arch);
+    for (const Position &p : places) {
+        if (p.taken >= 0)
+            continue;
+        if (scsi && d.scsi && p.unit == d.unit) {
+            to = &p;
+            break;
+        }
+        // like new ones: disks from the first ID up, CD drives from 6 down
+        if (!to || (scsi && d.role == FileRef::Cdrom && p.unit < 7))
+            to = &p;
+    }
+    if (!to)
+        return -1;
+    const Position place = *to;
+    for (const DriveInfo &x : drives(arch))     // the others stay where they are
+        if (x.drive != d.drive && x.bus != DriveInfo::Other && x.unit >= 0 && !x.fixed)
+            writePosition(x.drive, x.device, x.bus, x.channel, x.unit);
+    if (scsi && d.scsi && d.device >= 0) {
+        Props p(at(d.device).value);
+        p.set("bus", on);
+        p.set("scsi-id", QString::number(place.unit));
+        (*this)[d.device].value = p.toString();
+        return d.drive;
+    }
+    writePosition(d.drive, -1, d.bus, qMax(0, d.channel), qMax(0, d.unit));     // -hda becomes -drive
+    Props drive(at(d.drive).value);
+    const Props old(d.device < 0 ? QString() : at(d.device).value);
+    for (const char *k : {"index", "bus", "unit", "if"})
+        drive.remove(QLatin1String(k));
+    if (scsi) {
+        const QString id = d.id.isEmpty() ? newId(d.role == FileRef::Cdrom ? "cd" : "hd") : d.id;
+        drive.set("if", "none");
+        drive.set("id", id);
+        Props dev(d.role == FileRef::Cdrom ? "scsi-cd" : "scsi-hd");
+        dev.set("bus", on);
+        dev.set("drive", id);
+        dev.set("scsi-id", QString::number(place.unit));
+        for (const char *k : {"bootindex", "serial"})
+            if (old.has(k))
+                dev.set(k, old.get(k));
+        (*this)[d.drive].value = drive.toString();
+        append({"device", dev.toString(), true});       // after its card
+    } else {
+        drive.set("media", d.role == FileRef::Cdrom ? "cdrom" : "disk");
+        drive.set("if", "ide");
+        drive.set("index", QString::number(place.channel * ideShape({}).second + place.unit));
+        (*this)[d.drive].value = drive.toString();
+    }
+    if (d.device >= 0)
+        removeAt(d.device);
+    return d.drive - (d.device >= 0 && d.device < d.drive);
+}
+
 static bool isRemoteName(const QString &f)      // nbd:, fat:, json: - not a file here
 {
     static const QRegularExpression re("^[a-z][a-z0-9+.-]+:");

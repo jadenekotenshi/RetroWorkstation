@@ -32,6 +32,8 @@ public:
     // Hides itself for machines without IDE, and when another emulator runs the VM.
     void setVm(const QSharedPointer<Lemu> &l, const QString &arch, bool lemuRunsIt);
     void fill(const QString &select = {});
+    // Its name in lists: with the id where there are several.
+    static QString label(const ScsiCard &c, const QList<ScsiCard> &all);
     QString current() const;                    // for OptionList::addDisk and addCdrom
     // Cards before this place in the options cannot be removed here.
     int keep = 0;

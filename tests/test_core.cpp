@@ -247,6 +247,46 @@ private slots:
         QCOMPARE(places(named), "s.0/SCSI 0");
         QVERIFY(!OptionList({{"M", "sequent-els", true}}).hasIde("i386") && !OptionList({{"M", "microvm", true}}).hasIde("i386"));
     }
+    void changeController() {
+        const auto places = [](const OptionList &o) {
+            QStringList l;
+            for (const DriveInfo &d : o.drives("i386"))
+                l << d.file + '@' + d.group + '/' + d.place;
+            return l.join(", ");
+        };
+        const auto move = [](OptionList &o, const QString &file, const QString &on) {
+            for (const DriveInfo &d : o.drives("i386"))
+                if (d.file == file) {
+                    const int n = o.setController(d, on, "i386");
+                    return n >= 0 && Props(o[n].value).get("file") == file;
+                }
+            return false;
+        };
+        OptionList o{{"M", "pc", true}, {"hda", "a", true}, {"device", "aha154x,id=x", true}, {"device", "virtio-scsi-pci,id=y", true},
+                     {"drive", "file=b,if=none,id=b", true}, {"device", "scsi-hd,drive=b,bus=x.0,scsi-id=2,product=RZ28", true},
+                     {"drive", "file=c,if=none,id=c", true}, {"device", "scsi-hd,drive=c,bus=y.0,scsi-id=2", true},
+                     {"drive", "file=e,media=cdrom", true}};
+        QVERIFY(move(o, "b", "y.0"));                       // 2 is in use there
+        QCOMPARE(o[5].value, "scsi-hd,drive=b,bus=y.0,scsi-id=0,product=RZ28");
+        QVERIFY(move(o, "c", "x.0"));                       // here it is free
+        QCOMPARE(places(o), "a@/IDE 0:0, b@y.0/SCSI 0, c@x.0/SCSI 2, e@/IDE 0:1");
+        QVERIFY(move(o, "a", "x.0"));                       // e stays, though 0:0 is free now
+        QCOMPARE(places(o), "a@x.0/SCSI 0, b@y.0/SCSI 0, c@x.0/SCSI 2, e@/IDE 0:1");
+        QCOMPARE(o.last().value, "scsi-hd,bus=x.0,drive=hd0,scsi-id=0");
+        QVERIFY(move(o, "e", "y.0"));
+        QCOMPARE(o.last().value, "scsi-cd,bus=y.0,drive=cd0,scsi-id=6");
+        const auto size = o.size();
+        QVERIFY(move(o, "e", OptionList::ide) && move(o, "b", OptionList::ide));
+        QCOMPARE(o.size(), size - 2);
+        QCOMPARE(places(o), "a@x.0/SCSI 0, b@/IDE 0:1, c@x.0/SCSI 2, e@/IDE 0:0");
+        for (const DriveInfo &d : o.drives("i386"))
+            QCOMPARE(d.role, d.file == "e" ? FileRef::Cdrom : FileRef::Disk);
+        // full
+        while (o.addDisk("f", "raw", "i386", "x.0") >= 0) ;
+        const OptionList before = o;
+        QVERIFY(!move(o, "b", "x.0"));
+        QCOMPARE(o, before);
+    }
     void addDiskCopiesTheAttachment() {
         OptionList o = of("jensen/osf32c");                 // -device scsi-hd on a named bus
         const int n = o.addDisk("new.qcow2", "qcow2");
