@@ -1363,6 +1363,77 @@ private slots:
         shot(&e, "editor2-cd");
     }
     // Set under Machine options, and seen by lemu.
+    void cpuLayout() {
+        const QString lemu = Settings::emulators().find("i386");
+        if (lemu.isEmpty())
+            QSKIP("no lemu for i386");
+        Vm v;
+        v.dir = tmp.path() + "/cpus";
+        v.name = "CPUs";
+        v.arch = "i386";
+        v.display = "none";
+        v.options = {{"M", "pc", true}, {"m", "64", true}, {"nic", "none", true}};
+        Editor e(v);
+        e.show();
+        auto *on = e.findChild<QCheckBox *>("layout");
+        auto *sockets = e.findChild<QSpinBox *>("sockets"), *cores = e.findChild<QSpinBox *>("cores"), *threads = e.findChild<QSpinBox *>("threads");
+        auto *note = e.findChild<QLabel *>("layoutNote");
+        QSpinBox *count = nullptr;
+        for (QSpinBox *s : e.findChildren<QSpinBox *>())
+            if (s->isVisible() && s->specialValueText() == "default")
+                count = s;
+        QVERIFY(count && on->isVisible() && !on->isChecked() && !sockets->isVisible() && !note->isVisible());
+        count->setValue(4);
+        QCOMPARE(e.vm.options.value("smp"), "4");
+        QVERIFY(note->isVisible());
+        shot(&e, "cpus-plain");
+        on->click();
+        QCOMPARE(e.vm.options.value("smp"), "4,sockets=4,cores=1,threads=1");
+        QVERIFY(sockets->isVisible() && !count->isEnabled() && !note->isVisible());
+        sockets->setValue(2);
+        QCOMPARE(count->value(), 2);
+        cores->setValue(3);
+        threads->setValue(2);
+        QCOMPARE(e.vm.options.value("smp"), "12,sockets=2,cores=3,threads=2");
+        QCOMPARE(count->value(), 12);
+        shot(&e, "cpus-layout");
+        sockets->setValue(200);
+        QVERIFY(note->text().contains("at most 255 CPUs"));
+        sockets->setValue(2);
+
+        v = e.vm;
+        QVERIFY(v.save());
+        Launch launch;
+        QString error;
+        QVERIFY2(Engine::prepare(v, lemu, &launch, &error), qPrintable(error));
+        launch.args << Lemu::probe(lemu)->launchArgs;
+        Runner run(v.dir);
+        QVERIFY2(run.start(launch, &error), qPrintable(error));
+        QTRY_COMPARE_WITH_TIMEOUT(run.state(), Runner::Running, 10000);
+        QJsonArray cpus;
+        run.command("query-cpus-fast", {}, [&](const QJsonObject &o) { cpus = o["return"].toArray(); });
+        QTRY_COMPARE(cpus.size(), 12);
+        const QJsonObject last = cpus.last()["props"].toObject();
+        QCOMPARE(last["socket-id"].toInt(), 1);
+        QCOMPARE(last["core-id"].toInt(), 2);
+        QCOMPARE(last["thread-id"].toInt(), 1);
+        run.powerOff();
+        QTRY_COMPARE_WITH_TIMEOUT(run.state(), Runner::Stopped, 5000);
+
+        Editor look(v, nullptr, Editor::View);
+        look.show();
+        QVERIFY(look.findChild<QSpinBox *>("cores")->isVisible() && !look.findChild<QCheckBox *>("layout")->isEnabled());
+        shot(&look, "cpus-view");
+        changesNothing(look);
+        on->click();
+        QCOMPARE(e.vm.options.value("smp"), "12");
+        QVERIFY(count->isEnabled() && !sockets->isVisible());
+        v.options.setValue("M", "isapc");       // one CPU only
+        v.options.setValue("smp", "");
+        Editor one(v);
+        one.show();
+        QVERIFY(!one.findChild<QCheckBox *>("layout")->isVisible());
+    }
     void usbOption() {
         const QString lemu = Settings::emulators().find("i386");
         if (lemu.isEmpty())

@@ -404,7 +404,7 @@ QString MainWindow::overview(const Vm &v, Runner::State s) const
     h += row(tr("Architecture"), archLabel(v.arch));
     const QString mem = v.options.value("m");
     h += row(tr("Memory"), mem.isEmpty() ? tr("machine default") : mem.toHtmlEscaped() + (mem.back().isDigit() ? " MB" : ""));
-    h += row(tr("CPUs"), v.options.value("smp").toHtmlEscaped());
+    h += row(tr("CPUs"), CpuLayout(v.options.value("smp")).text());
     for (const DriveInfo &d : v.options.drives(v.arch))
         if (d.role == FileRef::Disk || d.role == FileRef::Cdrom || d.role == FileRef::Floppy)
             h += row(roleName(d.role), (d.place.isEmpty() ? QString() : d.place.toHtmlEscaped() + ": ") +

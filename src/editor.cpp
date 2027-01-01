@@ -4,6 +4,7 @@
 #include "engine.h"
 #include <QFileInfo>
 #include <QStandardItemModel>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -89,8 +90,10 @@ void Editor::lock()
         c->setPalette(p);
         c->setEnabled(false);
     }
-    m_smp->setReadOnly(true);
-    m_smp->setButtonSymbols(QSpinBox::NoButtons);
+    for (QSpinBox *s : {m_smp, m_sockets, m_cores, m_threads}) {
+        s->setReadOnly(true);
+        s->setButtonSymbols(QSpinBox::NoButtons);
+    }
     m_notes->setReadOnly(true);
 }
 
@@ -135,10 +138,7 @@ void Editor::refresh()
         m_emulator->setText(vm.emulator);
         fillMachines(m_machine, m_lemu.data(), vm.machine());
         m_memory->setText(vm.options.value("m"));
-        const Props smp(vm.options.value("smp"));
-        m_smp->setValue(smp.type().isEmpty() ? smp.get("cpus", "0").toInt() : smp.type().toInt());
-        const Machine *m = m_lemu ? m_lemu->machine(vm.machine()) : nullptr;
-        m_smp->setMaximum(qMax(m ? m->maxCpus : 255, m_smp->value()));
+        fillCpus();
         fill(m_cpu, m_lemu ? m_lemu->cpus : QStringList(), vm.options.value("cpu"));
         fillDirect();
         fill(m_vga, m_lemu ? m_lemu->vgas : QStringList(), vm.options.value("vga"));
@@ -244,7 +244,42 @@ QWidget *Editor::generalPage()
     f->addRow(QString(), m_lemuNote);
     f->addRow(tr("Machine:"), m_machine);
     f->addRow(tr("Memory in MB:"), m_memory);
-    f->addRow(tr("CPUs:"), m_smp);
+    m_layout = new QCheckBox(tr("Choose sockets, cores and threads"));
+    m_layout->setObjectName("layout");
+    auto *ch = new QHBoxLayout;
+    ch->addWidget(m_smp);
+    ch->addWidget(m_layout);
+    ch->addStretch();
+    f->addRow(tr("CPUs:"), ch);
+    m_layoutBox = new QWidget;
+    auto *lh = new QHBoxLayout(m_layoutBox);
+    lh->setContentsMargins(0, 0, 0, 0);
+    const auto part = [&](const char *name, const QString &label) {
+        auto *s = new QSpinBox;
+        s->setObjectName(name);
+        s->setRange(1, 255);
+        auto *l = new QLabel(label);
+        l->setBuddy(s);
+        lh->addWidget(l);
+        lh->addWidget(s);
+        lh->addSpacing(10);
+        connect(s, &QSpinBox::valueChanged, this, [this] {
+            if (m_loading)
+                return;
+            vm.options.setValue("smp", CpuLayout::with(vm.options.value("smp"), m_sockets->value(), m_cores->value(), m_threads->value()));
+            fillCpus();
+        });
+        return s;
+    };
+    m_sockets = part("sockets", tr("Sockets:"));
+    m_cores = part("cores", tr("Cores in each:"));
+    m_threads = part("threads", tr("Threads per core:"));
+    lh->addStretch();
+    f->addRow(QString(), m_layoutBox);
+    m_layoutNote = new QLabel;
+    m_layoutNote->setObjectName("layoutNote");
+    m_layoutNote->setWordWrap(true);
+    f->addRow(QString(), m_layoutNote);
     f->addRow(tr("CPU model:"), m_cpu);
     m_direct = new QComboBox;
     m_direct->setObjectName("direct");
@@ -335,14 +370,17 @@ QWidget *Editor::generalPage()
     connect(m_smp, &QSpinBox::valueChanged, this, [this](int n) {
         if (m_loading)
             return;
-        Props p(vm.options.value("smp"));
-        if (n == 0)
-            p = {};
-        else if (p.has("cpus"))
-            p.set("cpus", QString::number(n));
-        else
-            p.setType(QString::number(n));
-        vm.options.setValue("smp", p.toString());
+        vm.options.setValue("smp", CpuLayout::withCount(vm.options.value("smp"), n));
+        fillCpus();
+    });
+    connect(m_layout, &QCheckBox::toggled, this, [this](bool on) {
+        if (m_loading)
+            return;
+        const QString smp = vm.options.value("smp");
+        // one CPU in each socket: what systems of that time look for
+        const CpuLayout now(smp);
+        vm.options.setValue("smp", on ? CpuLayout::with(smp, qMax(1, now.count / now.others), 1, 1) : CpuLayout::without(smp));
+        fillCpus();
     });
     connect(m_machine, &QComboBox::currentIndexChanged, this, [this] {
         if (!m_loading)
@@ -365,6 +403,38 @@ QWidget *Editor::generalPage()
         refresh();
     });
     return w;
+}
+
+void Editor::fillCpus()
+{
+    const bool was = m_loading;
+    m_loading = true;
+    const CpuLayout c(vm.options.value("smp"));
+    const Machine *m = m_lemu ? m_lemu->machine(vm.machine()) : nullptr;
+    const int most = m ? m->maxCpus : 255;
+    const bool lemus = vm.engine.isEmpty(), pc = vm.arch == "i386" || vm.arch == "x86_64";
+    m_smp->setMaximum(qMax(most, c.count));
+    m_smp->setValue(c.count);
+    m_smp->setEnabled(m_viewOnly || !c.given || !lemus);        // otherwise the three below decide
+    m_sockets->setValue(c.sockets);
+    m_cores->setValue(c.cores);
+    m_threads->setValue(c.threads);
+    m_layout->setChecked(c.given);
+    m_layout->setVisible(lemus && (c.given || (most > 1 && !m_viewOnly)));
+    m_layout->setEnabled(!m_viewOnly);
+    m_layoutBox->setVisible(lemus && c.given);
+    QString note;
+    if (c.count > most)
+        note = tr("<b>This machine takes at most %n CPU(s), so lemu will not start.</b>", nullptr, most)
+                   .replace("CPU(s)", most == 1 ? "CPU" : "CPUs");
+    else if (pc && c.count > 1 && !c.given)
+        note = tr("lemu puts these in one socket, as cores. Systems from before multi-core CPUs may then find only one: "
+                  "choose %1 sockets for them.").arg(c.count);
+    else if (pc && c.given && c.cores * c.threads > 1)
+        note = tr("Systems from before multi-core CPUs may find only one CPU in each socket.");
+    m_layoutNote->setText(note);
+    m_layoutNote->setVisible(lemus && !note.isEmpty());
+    m_loading = was;
 }
 
 void Editor::changeMachine()

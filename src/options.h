@@ -23,6 +23,20 @@ public:
     QList<Item> items;
 };
 
+// What -smp says: how many CPUs, and how they are spread over sockets.
+struct CpuLayout {
+    explicit CpuLayout(const QString &smp);
+    int count = 0;                        // 0: the machine's default
+    bool given = false;                   // sockets, cores or threads are named
+    int sockets = 1, cores = 1, threads = 1;
+    int others = 1;                       // dies, clusters and such, multiplied
+    int total() const { return sockets * cores * threads * others; }
+    QString text() const;                 // for people
+    static QString withCount(const QString &smp, int count);
+    static QString with(const QString &smp, int sockets, int cores, int threads);
+    static QString without(const QString &smp);     // only the number is left to lemu
+};
+
 struct Option {
     QString name;                         // without the dash
     QString value;

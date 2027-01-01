@@ -91,6 +91,77 @@ void Props::setType(const QString &type)
     }
 }
 
+// Fills in what is not named as lemu does: cores first, then sockets.
+CpuLayout::CpuLayout(const QString &smp)
+{
+    const Props p(smp);
+    const auto number = [&](const char *k) { return qMax(0, p.get(QLatin1String(k)).toInt()); };
+    count = p.type().isEmpty() ? number("cpus") : qMax(0, p.type().toInt());
+    sockets = number("sockets");
+    cores = number("cores");
+    threads = number("threads");
+    given = sockets || cores || threads;
+    for (const char *k : {"drawers", "books", "dies", "clusters", "modules"})
+        others *= qMax(1, number(k));
+    const int all = qMax(number("maxcpus"), count);
+    const auto rest = [&](int a, int b) { return qMax(1, all / (a * b * others)); };
+    if (!cores) {
+        sockets = qMax(1, sockets);
+        threads = qMax(1, threads);
+        cores = rest(sockets, threads);
+    } else if (!sockets) {
+        threads = qMax(1, threads);
+        sockets = rest(cores, threads);
+    } else if (!threads)
+        threads = rest(sockets, cores);
+    if (!count && given)
+        count = number("maxcpus") ? number("maxcpus") : total();
+}
+
+QString CpuLayout::text() const
+{
+    if (!count)
+        return {};
+    if (!given)
+        return QString::number(count);
+    const auto some = [](int n, const QString &one, const QString &many) { return QString::number(n) + ' ' + (n == 1 ? one : many); };
+    return QCoreApplication::translate("CpuLayout", "%1 (%2, %3 in each, %4 per core)")
+        .arg(QString::number(count), some(sockets, QCoreApplication::translate("CpuLayout", "socket"), QCoreApplication::translate("CpuLayout", "sockets")),
+             some(cores, QCoreApplication::translate("CpuLayout", "core"), QCoreApplication::translate("CpuLayout", "cores")),
+             some(threads, QCoreApplication::translate("CpuLayout", "thread"), QCoreApplication::translate("CpuLayout", "threads")));
+}
+
+QString CpuLayout::withCount(const QString &smp, int count)
+{
+    if (count <= 0)
+        return {};
+    Props p(smp);
+    if (p.has("cpus"))
+        p.set("cpus", QString::number(count));
+    else
+        p.setType(QString::number(count));
+    return p.toString();
+}
+
+QString CpuLayout::with(const QString &smp, int sockets, int cores, int threads)
+{
+    Props p(smp);
+    p.set("sockets", QString::number(sockets));
+    p.set("cores", QString::number(cores));
+    p.set("threads", QString::number(threads));
+    p.remove("maxcpus");                            // room for CPUs plugged in later: every one is there now
+    return withCount(p.toString(), sockets * cores * threads * CpuLayout(smp).others);
+}
+
+QString CpuLayout::without(const QString &smp)
+{
+    Props p(smp);
+    const int count = CpuLayout(smp).count;
+    for (const char *k : {"sockets", "cores", "threads"})
+        p.remove(QLatin1String(k));
+    return withCount(p.toString(), count);
+}
+
 QString roleName(FileRef::Role role)
 {
     switch (role) {

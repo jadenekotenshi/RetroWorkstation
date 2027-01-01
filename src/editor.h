@@ -7,6 +7,7 @@
 #include "vm.h"
 #include <QDialog>
 class ControllerBox;
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -62,7 +63,11 @@ private:
     // general
     QLineEdit *m_name, *m_emulator, *m_memory, *m_screen, *m_boot, *m_clock;
     QComboBox *m_machine, *m_cpu, *m_vga, *m_display, *m_place, *m_direct;
-    QSpinBox *m_smp;
+    QSpinBox *m_smp, *m_sockets, *m_cores, *m_threads;
+    QCheckBox *m_layout;                        // sockets, cores and threads are chosen
+    QWidget *m_layoutBox;
+    QLabel *m_layoutNote;
+    void fillCpus();
     QLabel *m_lemuNote, *m_directNote;
     void fillDirect();
     // emulator

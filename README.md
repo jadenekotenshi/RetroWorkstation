@@ -126,6 +126,10 @@ To choose where a disk or CD drive is, select it under Edit > Storage and pick i
 position. Positions in use say by what, and choosing one swaps the two drives. Drives the machine
 places in another way, such as virtio disks, have no such choice.
 
+"Choose sockets, cores and threads", beside the number of CPUs under Edit > General, says how they
+are arranged. Otherwise lemu puts a PC's CPUs in one socket, as cores, and its BIOS then lists only
+one to systems from before multi-core CPUs. Give each CPU its own socket for those.
+
 PC guests can use this computer's own CPU instead of an emulated one, if that is an Intel or AMD
 CPU and your lemu has KVM, WHPX or HVF: Edit > General > Run the CPU. It is off unless you
 choose it, because it is not always faster. On a Ryzen 9800X3D with WHPX, calculations ran 4 to 25

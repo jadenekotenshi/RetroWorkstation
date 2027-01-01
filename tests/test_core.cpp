@@ -247,6 +247,25 @@ private slots:
         QCOMPARE(places(named), "s.0/SCSI 0");
         QVERIFY(!OptionList({{"M", "sequent-els", true}}).hasIde("i386") && !OptionList({{"M", "microvm", true}}).hasIde("i386"));
     }
+    void cpuLayout() {
+        struct { const char *smp; int count; bool given; int sockets, cores, threads; } all[] = {
+            {"", 0, false, 1, 1, 1}, {"4", 4, false, 1, 4, 1}, {"cpus=4", 4, false, 1, 4, 1},
+            {"2,sockets=2,cores=1", 2, true, 2, 1, 1}, {"4,sockets=2", 4, true, 2, 2, 1}, {"4,cores=2", 4, true, 2, 2, 1},
+            {"8,threads=2", 8, true, 1, 4, 2}, {"8,sockets=2,cores=2", 8, true, 2, 2, 2}, {"sockets=2,cores=3", 6, true, 2, 3, 1},
+            {"8,sockets=2,dies=2", 8, true, 2, 2, 1}, {"2,maxcpus=4,sockets=4", 2, true, 4, 1, 1}};
+        for (const auto &x : all) {
+            const CpuLayout c(x.smp);
+            QVERIFY2(c.count == x.count && c.given == x.given && c.sockets == x.sockets && c.cores == x.cores && c.threads == x.threads, x.smp);
+        }
+        QCOMPARE(CpuLayout::with("", 2, 1, 1), "2,sockets=2,cores=1,threads=1");
+        QCOMPARE(CpuLayout::with("cpus=2,cores=2", 2, 2, 1), "cpus=4,cores=2,sockets=2,threads=1");
+        QCOMPARE(CpuLayout::with("2,maxcpus=4,dies=2", 1, 3, 1), "6,dies=2,sockets=1,cores=3,threads=1");
+        QCOMPARE(CpuLayout::without("4,sockets=2,cores=2,threads=1"), "4");
+        QCOMPARE(CpuLayout::without("sockets=2,cores=3"), "6");
+        QCOMPARE(CpuLayout::withCount("4", 0), QString());
+        QCOMPARE(CpuLayout("4,sockets=2,cores=2").text(), "4 (2 sockets, 2 cores in each, 1 thread per core)");
+        QCOMPARE(CpuLayout("4").text(), "4");
+    }
     void changeController() {
         const auto places = [](const OptionList &o) {
             QStringList l;
